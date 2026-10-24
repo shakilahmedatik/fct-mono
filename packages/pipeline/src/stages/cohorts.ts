@@ -19,7 +19,20 @@ export interface CohortProcessingResult {
   deliveryJobsEnqueued: number;
   /** Users for whom no delivery channel could be resolved. */
   deliveriesSkipped: number;
+  /**
+   * One message per user that failed during this run.
+   *
+   * A per-user failure is isolated so the remaining subscribers are still
+   * served, but it is never silent: the orchestrator reports these, and a run
+   * that produced them is not `success: true`.
+   */
+  errors: string[];
 }
+
+export const MAX_AUDIO_SYNTHESES_PER_RUN = Number.parseInt(
+  process.env.MAX_AUDIO_SYNTHESES_PER_RUN ?? "50",
+  10,
+);
 
 /** Start of the UTC day of `date` — digests are unique per user and per day. */
 function startOfUtcDay(date: Date): Date {
@@ -32,6 +45,35 @@ export interface CohortProcessingOptions {
    * to fall back to curated seed data instead of real news.
    */
   degraded?: boolean;
+  /**
+   * When true, bypass the local delivery hour filter (e.g. for manual runs).
+   */
+  forceAllHours?: boolean;
+}
+
+/**
+ * Determine if targetDate matches the user's configured delivery hour in their timezone.
+ */
+export function isUserDeliveryHour(
+  targetDate: Date,
+  timezone: string | null | undefined,
+  deliveryHour: number | null | undefined,
+): boolean {
+  if (deliveryHour === null || deliveryHour === undefined) {
+    return true;
+  }
+  const tz = timezone || "UTC";
+  try {
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour: "numeric",
+      hourCycle: "h23",
+    });
+    const currentLocalHour = Number.parseInt(formatter.format(targetDate), 10);
+    return currentLocalHour === deliveryHour;
+  } catch {
+    return targetDate.getUTCHours() === deliveryHour;
+  }
 }
 
 /**
@@ -56,6 +98,7 @@ export async function processUserCohorts(
     audioJobsEnqueued: 0,
     deliveryJobsEnqueued: 0,
     deliveriesSkipped: 0,
+    errors: [],
   };
 
   // Fetch active users with preferences
@@ -70,14 +113,17 @@ export async function processUserCohorts(
     return result;
   }
 
-  // Filter eligible Pro / Trial users.
+  // Filter eligible Pro / Trial users whose delivery hour matches targetDate in their timezone.
   // `plan` carries the entitlement and `subscriptionStatus` says whether that
   // entitlement is live. Both have to hold: a free account that is nominally
   // "trialing" must not be served.
   const proUsers = activeUsers.filter(
     (u) =>
       u.plan === "PRO" &&
-      (u.subscriptionStatus === "active" || u.subscriptionStatus === "trialing"),
+      (u.subscriptionStatus === "active" || u.subscriptionStatus === "trialing") &&
+      (options?.forceAllHours
+        ? true
+        : isUserDeliveryHour(targetDate, u.preference?.timezone, u.preference?.deliveryHour)),
   );
 
   result.usersEligible = proUsers.length;
@@ -90,65 +136,170 @@ export async function processUserCohorts(
   const dayStart = startOfUtcDay(targetDate);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
 
+  /**
+   * Shared across the whole cohort: `generateWhyItMatters` depends only on the
+   * story, so the first user to need a story pays for it and everyone after
+   * hits the memo. Without this, an N-user cohort spent N× the LLM budget on
+   * identical answers.
+   */
+  const whyItMattersCache = new Map<string, string>();
+  const synthesesTracker = { count: 0 };
+
   for (const user of proUsers) {
-    const preferredTopics = user.preference?.topics || ["ai", "systems", "typescript"];
-    const rankedCohortStories = await rankAndSelectStories(allStories, 5, { preferredTopics });
-
-    if (rankedCohortStories.length === 0) continue;
-
-    // -------------------------------------------------------------------------
-    // Idempotency: one personal digest per user and per day.
-    // -------------------------------------------------------------------------
-    const existingDigest = await db.query.digests.findFirst({
-      where: and(
-        eq(schema.digests.userId, user.id),
-        gte(schema.digests.digestDate, dayStart),
-        lt(schema.digests.digestDate, dayEnd),
-      ),
-      with: { audioBrief: true },
-    });
-
-    let digestId: string;
-    let script: string | null = null;
-    let durationSec: number | null = null;
-
-    if (existingDigest) {
-      digestId = existingDigest.id;
-      result.digestsReused++;
-
-      if (!existingDigest.audioBrief) {
-        // A digest without an audio brief would never become deliverable —
-        // finish the interrupted write.
-        const generated = await generateDailyAudioScript(rankedCohortStories, targetDate);
-        script = generated.script;
-        durationSec = generated.durationSec;
-      }
-    } else {
-      digestId = crypto.randomUUID();
+    /**
+     * One user's failure must not abort the cohort.
+     *
+     * Both `rankAndSelectStories` and `generateDailyAudioScript` can throw after
+     * exhausting their retries. Uncaught, that escaped this loop and every
+     * remaining subscriber was silently never processed — a partial run that
+     * still reported success.
+     */
+    try {
+      await processCohortUser({
+        user,
+        allStories,
+        targetDate,
+        dayStart,
+        dayEnd,
+        options,
+        whyItMattersCache,
+        synthesesTracker,
+        result,
+      });
+    } catch (error) {
+      result.errors.push(
+        `user ${user.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      logger.error(
+        { err: error instanceof Error ? error.message : String(error), userId: user.id },
+        "Cohort processing failed for one user — continuing with the rest of the cohort",
+      );
     }
+  }
 
-    const route = resolveDeliveryRoute({
-      preferredChannel: user.preferredDeliveryChannel,
-      channelEnabled: user.preference?.channelEnabled !== false,
-      hasTelegramChatId: Boolean(user.telegramChatId),
-      hasEmail: Boolean(user.email),
-    });
+  if (result.errors.length > 0) {
+    logger.warn(
+      { count: result.errors.length, total: proUsers.length },
+      "Cohort completed with per-user failures",
+    );
+  }
 
-    if (!existingDigest) {
-      // -------------------------------------------------------------------------
-      // The fallible generation happens before the database writes.
-      // -------------------------------------------------------------------------
+  return result;
+}
+
+/** An entitled user plus their delivery preferences, as loaded from Postgres. */
+type CohortUser = Awaited<
+  ReturnType<typeof db.query.users.findMany<{ with: { preference: true } }>>
+>[number];
+
+interface CohortUserArgs {
+  user: CohortUser;
+  allStories: ClusteredStory[];
+  targetDate: Date;
+  dayStart: Date;
+  dayEnd: Date;
+  options?: CohortProcessingOptions;
+  whyItMattersCache: Map<string, string>;
+  synthesesTracker: { count: number };
+  result: CohortProcessingResult;
+}
+
+/**
+ * Build one user's personal digest and hand it to the delivery chain.
+ *
+ * Extracted from the cohort loop so the loop itself stays a thin
+ * try/catch-and-continue wrapper, which is what keeps one subscriber's failure
+ * from costing the rest of the cohort their briefing.
+ */
+async function processCohortUser({
+  user,
+  allStories,
+  targetDate,
+  dayStart,
+  dayEnd,
+  options,
+  whyItMattersCache,
+  synthesesTracker,
+  result,
+}: CohortUserArgs): Promise<void> {
+  const preferredTopics = user.preference?.topics || ["ai", "systems", "typescript"];
+  const rankedCohortStories = await rankAndSelectStories(allStories, 5, {
+    preferredTopics,
+    whyItMattersCache,
+  });
+
+  if (rankedCohortStories.length === 0) return;
+
+  // -------------------------------------------------------------------------
+  // Idempotency: one personal digest per user and per day.
+  // -------------------------------------------------------------------------
+  const existingDigest = await db.query.digests.findFirst({
+    where: and(
+      eq(schema.digests.userId, user.id),
+      gte(schema.digests.digestDate, dayStart),
+      lt(schema.digests.digestDate, dayEnd),
+    ),
+    with: { audioBrief: true },
+  });
+
+  let digestId: string;
+  let script: string | null = null;
+  let durationSec: number | null = null;
+
+  if (existingDigest) {
+    digestId = existingDigest.id;
+    result.digestsReused++;
+
+    if (!existingDigest.audioBrief) {
+      if (synthesesTracker.count >= MAX_AUDIO_SYNTHESES_PER_RUN) {
+        logger.warn(
+          { userId: user.id, limit: MAX_AUDIO_SYNTHESES_PER_RUN },
+          "MAX_AUDIO_SYNTHESES_PER_RUN reached; skipping incomplete audio brief generation",
+        );
+        return;
+      }
+      synthesesTracker.count++;
       const generated = await generateDailyAudioScript(rankedCohortStories, targetDate);
       script = generated.script;
       durationSec = generated.durationSec;
+    }
+  } else {
+    digestId = crypto.randomUUID();
+  }
 
-      const cohortKey = preferredTopics.slice().sort().join(",");
+  const route = resolveDeliveryRoute({
+    preferredChannel: user.preferredDeliveryChannel,
+    channelEnabled: user.preference?.channelEnabled !== false,
+    hasTelegramChatId: Boolean(user.telegramChatId),
+    hasEmail: Boolean(user.email),
+  });
 
-      // -------------------------------------------------------------------------
-      // One transaction for the digest, its items and the audio brief.
-      // -------------------------------------------------------------------------
-      await db.transaction(async (tx) => {
-        await tx.insert(schema.digests).values({
+  if (!existingDigest) {
+    if (synthesesTracker.count >= MAX_AUDIO_SYNTHESES_PER_RUN) {
+      logger.warn(
+        { userId: user.id, limit: MAX_AUDIO_SYNTHESES_PER_RUN },
+        "MAX_AUDIO_SYNTHESES_PER_RUN reached; skipping new digest audio generation",
+      );
+      result.deliveriesSkipped++;
+      return;
+    }
+    synthesesTracker.count++;
+    // -------------------------------------------------------------------------
+    // The fallible generation happens before the database writes.
+    // -------------------------------------------------------------------------
+    const generated = await generateDailyAudioScript(rankedCohortStories, targetDate);
+    script = generated.script;
+    durationSec = generated.durationSec;
+
+    const cohortKey = preferredTopics.slice().sort().join(",");
+
+    // -------------------------------------------------------------------------
+    // One transaction for the digest, its items and the audio brief.
+    // -------------------------------------------------------------------------
+    await db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(schema.digests)
+        .values({
           id: digestId,
           userId: user.id,
           digestType: "daily_audio",
@@ -159,47 +310,39 @@ export async function processUserCohorts(
           cohortKey,
           isMaster: false,
           degraded: options?.degraded ?? false,
-        });
+        })
+        .onConflictDoNothing()
+        .returning({ id: schema.digests.id });
 
-        await tx.insert(schema.digestItems).values(
-          rankedCohortStories.map((item) => {
-            const topSig = item.story.signals[0];
-            return {
-              id: crypto.randomUUID(),
-              digestId,
-              storyId: item.story.id,
-              title: item.story.canonicalTitle,
-              url: topSig?.url || "https://firstcup.tech",
-              source: item.story.dominantSource,
-              summary: topSig?.summary || "Curated briefing signal.",
-              whyItMatters: item.whyItMatters,
-              rankScore: item.rankScore,
-              position: item.position,
-              topics: item.story.topics,
-              publishedAt: topSig?.publishedAt || targetDate,
-            };
-          }),
-        );
+      if (inserted.length === 0) {
+        result.digestsReused++;
+        return;
+      }
 
-        await tx.insert(schema.audioBriefs).values({
-          id: crypto.randomUUID(),
-          digestId,
-          // The brief becomes "ready" when the audio job stored the audio.
-          status: "pending",
-          script,
-          audioUrl: null,
-          durationSec,
-          provider: "elevenlabs",
-          deliveryChannel: route?.channel ?? null,
-          deliveryStatus: "pending",
-        });
-      });
+      await tx.insert(schema.digestItems).values(
+        rankedCohortStories.map((item) => {
+          const topSig = item.story.signals[0];
+          return {
+            id: crypto.randomUUID(),
+            digestId,
+            storyId: item.story.id,
+            title: item.story.canonicalTitle,
+            url: topSig?.url || "https://firstcup.tech",
+            source: item.story.dominantSource,
+            summary: topSig?.summary || "Curated briefing signal.",
+            whyItMatters: item.whyItMatters,
+            rankScore: item.rankScore,
+            position: item.position,
+            topics: item.story.topics,
+            publishedAt: topSig?.publishedAt || targetDate,
+          };
+        }),
+      );
 
-      result.digestsCreated++;
-    } else if (script !== null && durationSec !== null) {
-      await db.insert(schema.audioBriefs).values({
+      await tx.insert(schema.audioBriefs).values({
         id: crypto.randomUUID(),
         digestId,
+        // The brief becomes "ready" when the audio job stored the audio.
         status: "pending",
         script,
         audioUrl: null,
@@ -208,46 +351,58 @@ export async function processUserCohorts(
         deliveryChannel: route?.channel ?? null,
         deliveryStatus: "pending",
       });
-    }
+    });
 
-    // -------------------------------------------------------------------------
-    // Delivery chain: the audio job carries the user id, the delivery job is
-    // enqueued for the channel the user actually uses.
-    // -------------------------------------------------------------------------
-    const audioEnabled = user.preference?.audioEnabled !== false;
-
-    if (audioEnabled) {
-      if (await enqueueAudioJob({ digestId, userId: user.id })) {
-        result.audioJobsEnqueued++;
-      }
-    } else {
-      logger.info({ userId: user.id, digestId }, "Audio disabled for user — skipping audio job");
-    }
-
-    if (!route) {
-      result.deliveriesSkipped++;
-      logger.warn(
-        { userId: user.id, digestId },
-        "No delivery channel could be resolved for this user — nothing enqueued",
-      );
-      continue;
-    }
-
-    if (await enqueueDeliveryJob({ digestId, userId: user.id, channel: route.channel })) {
-      result.deliveryJobsEnqueued++;
-    }
-
-    logger.info(
-      {
-        userId: user.id,
-        digestId,
-        channel: route.channel,
-        reason: route.reason,
-        reused: Boolean(existingDigest),
-      },
-      "Personal digest handed over to the delivery chain",
-    );
+    result.digestsCreated++;
+  } else if (script !== null && durationSec !== null) {
+    await db.insert(schema.audioBriefs).values({
+      id: crypto.randomUUID(),
+      digestId,
+      status: "pending",
+      script,
+      audioUrl: null,
+      durationSec,
+      provider: "elevenlabs",
+      deliveryChannel: route?.channel ?? null,
+      deliveryStatus: "pending",
+    });
   }
 
-  return result;
+  // -------------------------------------------------------------------------
+  // Delivery chain: the audio job carries the user id, the delivery job is
+  // enqueued for the channel the user actually uses.
+  // -------------------------------------------------------------------------
+  const audioEnabled = user.preference?.audioEnabled !== false;
+
+  if (audioEnabled) {
+    if (await enqueueAudioJob({ digestId, userId: user.id })) {
+      result.audioJobsEnqueued++;
+    }
+  } else {
+    logger.info({ userId: user.id, digestId }, "Audio disabled for user — skipping audio job");
+  }
+
+  if (!route) {
+    result.deliveriesSkipped++;
+    logger.warn(
+      { userId: user.id, digestId },
+      "No delivery channel could be resolved for this user — nothing enqueued",
+    );
+    return;
+  }
+
+  if (await enqueueDeliveryJob({ digestId, userId: user.id, channel: route.channel })) {
+    result.deliveryJobsEnqueued++;
+  }
+
+  logger.info(
+    {
+      userId: user.id,
+      digestId,
+      channel: route.channel,
+      reason: route.reason,
+      reused: Boolean(existingDigest),
+    },
+    "Personal digest handed over to the delivery chain",
+  );
 }

@@ -98,7 +98,11 @@ export function ThemeToggle({
     return (
       <fieldset
         className={cn(
-          "inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1 text-muted-foreground",
+          // `w-full` + `min-w-0` + per-button `min-w-0` makes the control adapt
+          // to its container. Without these the three labelled buttons keep
+          // their intrinsic width (~230px) and overflow a narrow parent such as
+          // the `w-64` sidebar, whose content box is only ~208px after padding.
+          "flex min-w-0 max-w-full flex-1 items-center gap-1 rounded-lg border border-border bg-muted/40 p-1 text-muted-foreground",
           className,
         )}
         aria-label="Theme selection"
@@ -110,16 +114,18 @@ export function ThemeToggle({
               key={value}
               type="button"
               aria-pressed={isSelected}
+              aria-label={label}
               onClick={() => setTheme(value)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer select-none",
+                "inline-flex min-w-0 flex-1 cursor-pointer select-none items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isSelected
                   ? "bg-card text-foreground shadow-xs font-semibold"
-                  : "hover:text-foreground hover:bg-muted/60",
+                  : "hover:bg-muted/60 hover:text-foreground",
               )}
             >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{label}</span>
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {/* The label truncates rather than pushing the control wider. */}
+              <span className="truncate">{label}</span>
             </button>
           );
         })}

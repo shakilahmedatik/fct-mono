@@ -32,8 +32,17 @@ export function createAudioGenerationWorker() {
         },
       });
 
+      // Orphaned job. The digest is gone, so there is nothing to synthesize and
+      // nothing a retry could bring back — throwing here would burn the whole
+      // attempt budget on a job that can never succeed. The job COMPLETES with
+      // an explicit reason so the condition is visible without becoming a retry
+      // storm.
       if (!digest) {
-        throw new Error(`Digest not found: ${digestId}`);
+        workerLogger.error(
+          { digestId, jobId: job.id },
+          "Audio generation job is orphaned: the digest no longer exists. The job is discarded instead of retried.",
+        );
+        return { skipped: true, reason: "digest_not_found" };
       }
 
       // Retrieve existing script from audioBrief, or synthesize from digest items
@@ -46,7 +55,8 @@ export function createAudioGenerationWorker() {
         script = `Good morning. Here is your First Cup briefing for today. ${scriptLines.join(" ")} Have a productive build day.`;
       }
 
-      // Synthesize audio with failover cascade (ElevenLabs -> Deepgram -> Kokoro) and upload to RustFS/S3
+      // Synthesize audio with the failover cascade (ElevenLabs -> Deepgram) and
+      // upload to RustFS/S3
       let audioUrl: string;
       let provider: string;
       let durationSec: number;
@@ -59,14 +69,29 @@ export function createAudioGenerationWorker() {
       } catch (error) {
         // Mark the brief as failed so that the delivery does not wait for an
         // audio that will never exist — the briefing is then sent as text.
+        // The digest is also marked degraded: it is published without the audio
+        // the product promises, and the flag is what makes that countable
+        // instead of invisible.
+        const message = error instanceof Error ? error.message : "Audio synthesis failed";
+
         await db
           .update(schema.audioBriefs)
           .set({
             status: "failed",
-            errorMessage: error instanceof Error ? error.message : "Audio synthesis failed",
+            errorMessage: message,
             updatedAt: new Date(),
           })
           .where(eq(schema.audioBriefs.digestId, digestId));
+
+        await db
+          .update(schema.digests)
+          .set({ degraded: true, updatedAt: new Date() })
+          .where(eq(schema.digests.id, digestId));
+
+        workerLogger.error(
+          { digestId, err: message },
+          "Audio synthesis failed permanently — the digest is degraded and will be delivered as text",
+        );
 
         throw error;
       }

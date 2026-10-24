@@ -1,4 +1,4 @@
-import { assertSafeHttpUrlAsync } from "../ai/url-guard";
+import { safeFetch } from "../ai/url-guard";
 import type { RawSignal } from "../types";
 
 function decodeXmlEntities(str: string): string {
@@ -96,16 +96,11 @@ export async function fetchRssFeedSignals(
   limit = 10,
   source: RawSignal["source"] = "rss",
 ): Promise<RawSignal[]> {
-  // The feed URL is dereferenced by the server, so it is validated first:
-  // only http(s) URLs that do not point at a loopback, private, link-local or
-  // metadata address are fetched. A host can be permitted explicitly through
-  // the `RSS_ALLOWED_HOSTS` environment variable.
-  const safeUrl = await assertSafeHttpUrlAsync(feedUrl, {
-    allowlistEnvVar: "RSS_ALLOWED_HOSTS",
-    context: "RSS feed URL",
-  });
-
-  const res = await fetch(safeUrl, {
+  const res = await safeFetch(feedUrl, {
+    guard: {
+      allowlistEnvVar: "RSS_ALLOWED_HOSTS",
+      context: "RSS feed URL",
+    },
     headers: {
       "User-Agent": "FirstCupTechWorker/1.0",
       Accept: "application/rss+xml, application/atom+xml, text/xml, */*",

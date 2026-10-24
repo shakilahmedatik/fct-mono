@@ -2,8 +2,12 @@ import { db, schema } from "@repo/db";
 import { type Job, Worker } from "bullmq";
 import { asc, eq } from "drizzle-orm";
 import { telegramDelivery } from "../delivery";
-import { ensureAudioReady, isAlreadyDelivered } from "../delivery/guards";
-import type { DeliveryChannel } from "../delivery/types";
+import { ensureAudioReady, isAlreadyDelivered, TransientDeliveryError } from "../delivery/guards";
+import type {
+  DeliveryChannel,
+  DeliverySkippedResult,
+  DeliverySuccessResult,
+} from "../delivery/types";
 import { workerLogger } from "../lib/logger";
 import { QUEUES } from "../lib/queues";
 import { redisConnection } from "../lib/redis";
@@ -24,8 +28,14 @@ export function createTelegramDeliveryWorker() {
       const { digestId, userId } = job.data;
       const channel: DeliveryChannel = job.data.channel ?? "telegram";
 
+      // BullMQ counts the running attempt, so the last one is
+      // `attemptsMade + 1 === attempts`. Used to decide between "wait for the
+      // audio" and "send the text digest now".
+      const maxAttempts = job.opts.attempts ?? 1;
+      const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
+
       workerLogger.info(
-        { jobId: job.id, digestId, userId, channel },
+        { jobId: job.id, digestId, userId, channel, isFinalAttempt },
         "Processing Telegram briefing dispatch...",
       );
 
@@ -34,9 +44,11 @@ export function createTelegramDeliveryWorker() {
         with: { preference: true },
       });
 
+      // The user row is gone: the job is orphaned and re-running it cannot
+      // produce a recipient. Reported as a skip, never retried.
       if (!user) {
         workerLogger.warn({ userId }, "User not found for Telegram delivery");
-        return { delivered: false, reason: "user_not_found" };
+        return { delivered: false, reason: "user_not_found" } satisfies DeliverySkippedResult;
       }
 
       const digest = await db.query.digests.findFirst({
@@ -51,7 +63,7 @@ export function createTelegramDeliveryWorker() {
 
       if (!digest) {
         workerLogger.error({ digestId }, "Digest not found for Telegram delivery");
-        return { delivered: false, reason: "digest_not_found" };
+        return { delivered: false, reason: "digest_not_found" } satisfies DeliverySkippedResult;
       }
 
       // Pre-send guard: this (digest, channel) was already delivered.
@@ -60,9 +72,11 @@ export function createTelegramDeliveryWorker() {
           { userId, digestId, channel },
           "Telegram delivery skipped — the briefing was already sent",
         );
-        return { delivered: false, reason: "already_delivered" };
+        return { delivered: false, reason: "already_delivered" } satisfies DeliverySkippedResult;
       }
 
+      // No chat id is a state of the *recipient*, not a fault of the send:
+      // connecting the bot cannot be fixed by retrying. Returned, not thrown.
       if (!user.telegramChatId) {
         workerLogger.warn(
           { userId },
@@ -71,15 +85,17 @@ export function createTelegramDeliveryWorker() {
 
         // The audio brief row is *not* touched here: a skipped delivery must
         // not overwrite the delivery state of the channel that is used.
-        return { delivered: false, reason: "no_chat_id" };
+        return { delivered: false, reason: "no_chat_id" } satisfies DeliverySkippedResult;
       }
 
       // The briefing may only be sent once the audio exists. While the audio
       // job is still running the delivery job fails with a retryable error
-      // and BullMQ retries it with a backoff.
+      // and BullMQ retries it with a backoff. On the final attempt the text
+      // digest is sent instead so the briefing is never silently dropped.
       ensureAudioReady(digest.audioBrief, {
         audioEnabled: user.preference?.audioEnabled !== false,
         digestId,
+        isFinalAttempt,
       });
 
       const deliveryItems = digest.items.map((i) => ({
@@ -93,7 +109,10 @@ export function createTelegramDeliveryWorker() {
       const payload = {
         recipientId: user.telegramChatId,
         recipientName: user.name,
-        audioUrl: digest.audioBrief?.audioUrl,
+        // Only a `ready` brief has audio worth linking to. A brief that is
+        // still pending — or failed — must not advertise an audio URL that
+        // does not exist or that 403s.
+        audioUrl: digest.audioBrief?.status === "ready" ? digest.audioBrief.audioUrl : undefined,
         durationSec: digest.audioBrief?.durationSec ?? 180,
         title: digest.title || "First Cup Tech — Morning Brief",
         caption: digest.audioBrief?.script || undefined,
@@ -126,7 +145,7 @@ export function createTelegramDeliveryWorker() {
           "Telegram briefing delivered successfully.",
         );
 
-        return { delivered: true, messageId: result.messageId };
+        return { delivered: true, messageId: result.messageId } satisfies DeliverySuccessResult;
       }
 
       await db
@@ -139,16 +158,44 @@ export function createTelegramDeliveryWorker() {
         })
         .where(eq(schema.audioBriefs.digestId, digestId));
 
-      workerLogger.warn(
-        { userId, error: result.errorMessage, permanent: result.isPermanentFailure },
-        "Telegram briefing delivery failed.",
+      // A transient failure (5xx, 429, timeout, DNS) is THROWN so BullMQ
+      // retries it with the configured backoff. Returning here would mark the
+      // job COMPLETED, and the briefing would be gone with a green log line.
+      if (!result.isPermanentFailure) {
+        workerLogger.warn(
+          {
+            userId,
+            digestId,
+            attempt: job.attemptsMade + 1,
+            of: maxAttempts,
+            error: result.errorMessage,
+          },
+          "Telegram briefing delivery failed transiently — BullMQ will retry it",
+        );
+
+        throw new TransientDeliveryError({
+          channel,
+          digestId,
+          userId,
+          message: result.errorMessage || "Telegram dispatch failed",
+          errorCode: result.errorCode,
+          statusCode: result.statusCode,
+        });
+      }
+
+      // Permanent: the bot was blocked, the chat no longer exists. Retrying
+      // cannot change that, so the job completes with an explicit reason.
+      workerLogger.error(
+        { userId, digestId, error: result.errorMessage, errorCode: result.errorCode },
+        "Permanent Telegram failure — the briefing was not sent and will not be retried",
       );
 
       return {
         delivered: false,
+        reason: "permanent_failure",
         error: result.errorMessage,
-        isPermanentFailure: result.isPermanentFailure,
-      };
+        errorCode: result.errorCode,
+      } satisfies DeliverySkippedResult;
     },
     {
       connection: redisConnection,

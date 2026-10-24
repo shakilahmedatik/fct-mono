@@ -31,8 +31,19 @@ export async function enqueueDigestGeneration(data: {
   userId?: string;
   type?: "daily_audio" | "weekly_newsletter";
   force?: boolean;
+  /**
+   * Deterministic job id. BullMQ rejects a duplicate id, so a caller that
+   * retries (or a user who double-clicks) collapses onto one job rather than
+   * paying for another run.
+   */
+  jobId?: string;
 }) {
-  return digestQueue.add("generate-digest", data, {
+  // `jobId` is an option, not job data: keep it out of the payload that is
+  // written to Redis.
+  const { jobId, ...payload } = data;
+
+  return digestQueue.add("generate-digest", payload, {
+    ...(jobId ? { jobId } : {}),
     attempts: 3,
     backoff: {
       type: "exponential",

@@ -13,10 +13,11 @@ const JOB_CLEANUP = {
 export async function setupJobSchedulers() {
   workerLogger.info("Configuring BullMQ repeatable job schedulers...");
 
-  // Daily Morning Digest Generation at 6:00 AM UTC
+  // Hourly Cohort & Digest Dispatcher (runs every hour at minute 0)
+  // Ensures subscribers in every timezone receive their morning digest at their chosen local delivery hour.
   await digestQueue.upsertJobScheduler(
-    "daily-morning-digest",
-    { pattern: "0 6 * * *" },
+    "hourly-cohort-dispatch",
+    { pattern: "0 * * * *" },
     {
       name: "generate-digest",
       data: { type: "cron" },

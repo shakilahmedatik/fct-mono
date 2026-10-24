@@ -41,8 +41,6 @@ export const IANA_TIMEZONES: readonly string[] =
 export const updateProfileSchema = z.object({
   name: z.string().min(2).optional(),
   persona: z.string().optional(),
-  telegramChatId: z.string().optional(),
-  telegramUsername: z.string().optional(),
   phoneNumber: z.string().optional(),
   preferredDeliveryChannel: z.enum(["telegram", "whatsapp", "email"]).optional(),
 });

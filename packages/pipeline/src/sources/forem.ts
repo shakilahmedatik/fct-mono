@@ -1,4 +1,4 @@
-import { assertSafeHttpUrlAsync } from "../ai/url-guard";
+import { safeFetch } from "../ai/url-guard";
 import type { RawSignal } from "../types";
 
 interface ForemArticle {
@@ -16,22 +16,18 @@ export async function fetchForemSignals(
   limit = 15,
   baseUrl = "https://dev.to",
 ): Promise<RawSignal[]> {
-  // The base URL is dereferenced by the server and can be overridden through
-  // the source configuration, so it is validated before it is fetched.
-  const safeBaseUrl = await assertSafeHttpUrlAsync(baseUrl, {
-    allowlistEnvVar: "SOURCE_ALLOWED_HOSTS",
-    context: "Forem base URL",
-  });
+  const targetUrl = `${baseUrl.replace(/\/$/, "")}/api/articles?top=1&per_page=${limit}`;
 
-  const res = await fetch(
-    `${safeBaseUrl.toString().replace(/\/$/, "")}/api/articles?top=1&per_page=${limit}`,
-    {
-      headers: {
-        "User-Agent": "FirstCupTechWorker/1.0",
-      },
-      signal: AbortSignal.timeout(6000),
+  const res = await safeFetch(targetUrl, {
+    guard: {
+      allowlistEnvVar: "SOURCE_ALLOWED_HOSTS",
+      context: "Forem base URL",
     },
-  );
+    headers: {
+      "User-Agent": "FirstCupTechWorker/1.0",
+    },
+    signal: AbortSignal.timeout(6000),
+  });
 
   if (!res.ok) {
     throw new Error(`Forem request failed with HTTP ${res.status}`);

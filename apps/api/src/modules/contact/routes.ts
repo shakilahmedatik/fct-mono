@@ -2,9 +2,13 @@ import { zValidator } from "@hono/zod-validator";
 import { db, schema } from "@repo/db";
 import { contactMessageSchema } from "@repo/shared-types/validators";
 import { Hono } from "hono";
+import { rateLimiter } from "../../middleware/rate-limiter";
 
 export const contactRouter = new Hono().post(
   "/",
+  // Unauthenticated public write with no throttle of its own: the global
+  // 120/min ceiling left a spam script free to bury the inbox.
+  rateLimiter(5, 60 * 60, { scope: "contact" }),
   zValidator("json", contactMessageSchema),
   async (c) => {
     const data = c.req.valid("json");

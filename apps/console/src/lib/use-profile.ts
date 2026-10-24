@@ -31,7 +31,13 @@ export interface UseProfileResult {
  * session endpoint that returns the account plan/persona, so the profile is
  * fetched from the authenticated `GET /user/me` route.
  */
-export function useProfile(): UseProfileResult {
+const ProfileContext = React.createContext<UseProfileResult>({
+  profile: null,
+  isLoading: true,
+  error: null,
+});
+
+export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = React.useState<SessionProfile | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -78,7 +84,18 @@ export function useProfile(): UseProfileResult {
     };
   }, []);
 
-  return { profile, isLoading, error };
+  return React.createElement(
+    ProfileContext.Provider,
+    { value: { profile, isLoading, error } },
+    children,
+  );
+}
+
+/**
+ * Load the signed-in user's profile from the nearest ProfileProvider.
+ */
+export function useProfile(): UseProfileResult {
+  return React.useContext(ProfileContext);
 }
 
 /** Initials for the sidebar avatar. */

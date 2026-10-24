@@ -2,7 +2,7 @@
  * Challenger M5-2: Milestone 5 Admin App Revamp Empirical Challenge Suite
  * Focus Areas:
  * 1. Playground Safety Remediation (F34):
- *    - Empirically assert that no synchronous `window.prompt` or `window.alert` calls remain in `apps/admin/src/app/playground`.
+ *    - Empirically assert that no synchronous `window.prompt` or `window.alert` calls remain in `apps/admin/src/app/(app)/playground`.
  *    - Verify `AddCustomRssDialog` URL validation and inline Alert display.
  *    - Verify `ClearSessionDialog` resets state safely.
  * 2. User Directory Modals (F32):
@@ -98,13 +98,13 @@ mock.module("@repo/api-client", () => ({
 // Import Admin Components & Pages
 // ============================================================================
 
-import { AddCustomRssDialog } from "../../apps/admin/src/app/playground/components/AddCustomRssDialog";
-import { ClearSessionDialog } from "../../apps/admin/src/app/playground/components/ClearSessionDialog";
-import { Header as PlaygroundHeader } from "../../apps/admin/src/app/playground/components/Header";
-import { SourcesPanel as PlaygroundSourcesPanel } from "../../apps/admin/src/app/playground/components/SourcesPanel";
+import { AddCustomRssDialog } from "../../apps/admin/src/app/(app)/playground/components/AddCustomRssDialog";
+import { ClearSessionDialog } from "../../apps/admin/src/app/(app)/playground/components/ClearSessionDialog";
+import { Header as PlaygroundHeader } from "../../apps/admin/src/app/(app)/playground/components/Header";
+import { SourcesPanel as PlaygroundSourcesPanel } from "../../apps/admin/src/app/(app)/playground/components/SourcesPanel";
 
-const UsersPage = (await import("../../apps/admin/src/app/users/page")).default;
-const DigestsPage = (await import("../../apps/admin/src/app/digests/page")).default;
+const UsersPage = (await import("../../apps/admin/src/app/(app)/users/page")).default;
+const DigestsPage = (await import("../../apps/admin/src/app/(app)/digests/page")).default;
 
 import {
   Alert,
@@ -332,8 +332,8 @@ describe("Challenger M5-2: Milestone 5 Admin App Revamp Empirical Challenge Suit
   // Area 1: Playground Safety Remediation (F34)
   // =========================================================================
   describe("Area 1: Playground Safety Remediation (F34)", () => {
-    test("1.1 Static Code Audit: Empirically verify zero synchronous window.prompt or window.alert remain in apps/admin/src/app/playground", () => {
-      const playgroundDir = path.join(APPS_PATH, "admin/src/app/playground");
+    test("1.1 Static Code Audit: Empirically verify zero synchronous window.prompt or window.alert remain in apps/admin/src/app/(app)/playground", () => {
+      const playgroundDir = path.join(APPS_PATH, "admin/src/app/(app)/playground");
       expect(fs.existsSync(playgroundDir)).toBeTrue();
 
       function scanDir(dir: string): string[] {
@@ -672,7 +672,10 @@ describe("Challenger M5-2: Milestone 5 Admin App Revamp Empirical Challenge Suit
 
       // The page is composed of the filter bar and the users table, both fed
       // by the admin API.
-      const pageSrc = fs.readFileSync(path.join(APPS_PATH, "admin/src/app/users/page.tsx"), "utf8");
+      const pageSrc = fs.readFileSync(
+        path.join(APPS_PATH, "admin/src/app/(app)/users/page.tsx"),
+        "utf8",
+      );
       expect(pageSrc.includes("<UsersFilterBar")).toBeTrue();
       expect(pageSrc.includes("<UsersTable")).toBeTrue();
       expect(pageSrc.includes("onClearFilters={clearFilters}")).toBeTrue();
@@ -693,7 +696,7 @@ describe("Challenger M5-2: Milestone 5 Admin App Revamp Empirical Challenge Suit
 
       // Table headers are part of the table component markup.
       const tableSrc = fs.readFileSync(
-        path.join(APPS_PATH, "admin/src/app/users/components/users-table.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/users/components/users-table.tsx"),
         "utf8",
       );
       expect(tableSrc.includes(">User</TableHead>")).toBeTrue();

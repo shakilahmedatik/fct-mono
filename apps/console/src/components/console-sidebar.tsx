@@ -101,22 +101,24 @@ export function ConsoleSidebar() {
   );
 
   const UserProfile = (
-    <div className="space-y-3 w-full">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-full bg-accent/20 text-accent flex items-center justify-center font-bold text-xs border border-accent/30">
+    <div className="min-w-0 space-y-3">
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="h-8 w-8 shrink-0 rounded-full bg-accent/20 text-accent flex items-center justify-center font-bold text-xs border border-accent/30">
             {initialsFor(profile?.name)}
           </div>
-          <div className="text-xs">
-            <div className="font-semibold text-foreground">
+          <div className="min-w-0 text-xs">
+            <div className="truncate font-semibold text-foreground">
               {profile?.name ?? (isLoading ? "Loading…" : "Signed out")}
             </div>
-            <div className="text-muted-foreground">
+            <div className="truncate text-muted-foreground">
               {profile?.persona ?? profile?.role ?? "Subscriber"}
             </div>
           </div>
         </div>
-        <Badge variant="success">{planLabel}</Badge>
+        <Badge variant="success" className="shrink-0">
+          {planLabel}
+        </Badge>
       </div>
 
       {profileError && (
@@ -125,27 +127,29 @@ export function ConsoleSidebar() {
         </p>
       )}
 
-      <div className="pt-2 border-t border-border flex items-center justify-between">
+      {/* Stacked rather than `justify-between`: the segmented control needs the
+          full content width or it overflows the `w-64` panel. */}
+      <div className="flex min-w-0 flex-col gap-2 border-t border-border pt-3">
         <span className="text-xs text-muted-foreground font-medium">Theme</span>
-        <ThemeToggle variant="segmented" />
+        <ThemeToggle variant="segmented" className="w-full" />
       </div>
 
-      <div className="flex items-center justify-between pt-1 text-xs">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1 text-xs">
         <a
           href={webUrl("/")}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors"
+          className="flex min-w-0 items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors"
         >
-          <span>Marketing Site</span>
-          <ExternalLink className="h-3 w-3" />
+          <span className="truncate">Marketing Site</span>
+          <ExternalLink className="h-3 w-3 shrink-0" />
         </a>
         <button
           type="button"
           onClick={handleSignOut}
-          className="flex items-center gap-1 text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+          className="flex shrink-0 cursor-pointer items-center gap-1 text-muted-foreground hover:text-destructive transition-colors"
         >
-          <LogOut className="h-3 w-3" />
+          <LogOut className="h-3 w-3 shrink-0" />
           <span>Sign Out</span>
         </button>
       </div>
@@ -232,7 +236,7 @@ export function ConsoleSidebar() {
       )}
 
       {/* Desktop Responsive Sidebar */}
-      <Sidebar className="hidden md:flex h-screen sticky top-0 w-64 shrink-0">
+      <Sidebar className="hidden h-screen w-64 shrink-0 md:sticky md:top-0 md:flex">
         <SidebarHeader className="px-6 py-5">
           <a
             href="/dashboard"
@@ -266,7 +270,7 @@ export function ConsoleSidebar() {
           </SidebarNav>
         </SidebarContent>
 
-        <SidebarFooter className="p-6">{UserProfile}</SidebarFooter>
+        <SidebarFooter className="p-4">{UserProfile}</SidebarFooter>
       </Sidebar>
     </>
   );

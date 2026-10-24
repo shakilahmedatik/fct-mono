@@ -17,6 +17,11 @@ export interface AIProviderConfig {
   model: string;
 }
 
+export function toSerializableAIConfig(config: AIProviderConfig): Partial<AIProviderConfig> {
+  const { apiKey: _omitted, ...safeConfig } = config;
+  return safeConfig;
+}
+
 export const aiConfigStorage = new AsyncLocalStorage<AIProviderConfig>();
 
 let openaiClient: OpenAI | null = null;
@@ -181,6 +186,20 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export class LLMContentRefusalError extends Error {
+  constructor(reason: string, model: string) {
+    super(`LLM content refusal (${reason}) from model [${model}]`);
+    this.name = "LLMContentRefusalError";
+  }
+}
+
+export class LLMEmptyCompletionError extends Error {
+  constructor(model: string) {
+    super(`LLM returned empty completion from model [${model}]`);
+    this.name = "LLMEmptyCompletionError";
+  }
+}
+
 export async function generateCompletion(
   prompt: string,
   systemPrompt = "You are a professional technology journalist.",
@@ -213,7 +232,18 @@ export async function generateCompletion(
         max_tokens: 2000,
       });
 
-      return response.choices[0]?.message?.content || "";
+      const choice = response.choices?.[0];
+      const finishReason = choice?.finish_reason as string | undefined;
+      if (finishReason === "content_filter" || finishReason?.toLowerCase() === "safety") {
+        throw new LLMContentRefusalError(String(finishReason), model);
+      }
+
+      const content = choice?.message?.content?.trim();
+      if (!content) {
+        throw new LLMEmptyCompletionError(model);
+      }
+
+      return content;
     } catch (error) {
       lastError = error;
 

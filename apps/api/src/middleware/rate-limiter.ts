@@ -129,17 +129,34 @@ end
 return count
 `;
 
-export function rateLimiter(limit = 60, windowSec = 60) {
-  const configuredLimit = Number.parseInt(process.env.RATE_LIMIT_MAX ?? "", 10);
+export type RateLimiterOptions = {
+  /**
+   * Namespace the counter so this middleware has its own budget.
+   *
+   * Without it every limiter instance shares one key per IP, so mounting a
+   * strict per-route limiter on top of the global one would be pointless. With
+   * a scope each limit is counted independently.
+   */
+  scope?: string;
+};
+
+export function rateLimiter(limit = 60, windowSec = 60, options: RateLimiterOptions = {}) {
+  // `RATE_LIMIT_MAX` is the operator's dial for the *global* ceiling. It
+  // deliberately does not widen a scoped limiter: raising the global limit to
+  // absorb legitimate traffic must not silently remove the throttle on public
+  // write endpoints.
+  const configuredLimit = options.scope
+    ? Number.NaN
+    : Number.parseInt(process.env.RATE_LIMIT_MAX ?? "", 10);
   const effectiveLimit =
     Number.isFinite(configuredLimit) && configuredLimit > 0 ? configuredLimit : limit;
 
-  return createMiddleware(async (c, next) => {
+  const middleware = createMiddleware(async function rateLimiter(c, next) {
     const ip = getClientIp(c);
     // A single key per client, not per path: a per-path key makes the
     // effective ceiling "limit x number of distinct paths", which is
-    // unbounded.
-    const key = `ratelimit:${ip}`;
+    // unbounded. Scoped limiters deliberately get their own bucket.
+    const key = options.scope ? `ratelimit:${options.scope}:${ip}` : `ratelimit:${ip}`;
     let count: number;
 
     try {
@@ -174,4 +191,6 @@ export function rateLimiter(limit = 60, windowSec = 60) {
 
     await next();
   });
+  Object.defineProperty(middleware, "name", { value: "rateLimiter" });
+  return middleware;
 }

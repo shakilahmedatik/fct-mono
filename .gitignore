@@ -45,3 +45,6 @@ Thumbs.db
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
+
+# Agents teamwork scratch
+.agents/teamwork/

@@ -21,9 +21,9 @@ import { el, inspectHtml, parseCssVariables } from "./e2e/harness/test-utils";
  * Extracts and evaluates the raw JavaScript content inside ThemeScript.
  */
 function extractAndRunThemeScript(
-  props?: { storageKey?: string; defaultTheme?: any; nonce?: string },
-  contextWindow?: any,
-  contextDoc?: any,
+  props?: { storageKey?: string; defaultTheme?: unknown; nonce?: string },
+  contextWindow?: unknown,
+  contextDoc?: unknown,
 ): { scriptHtml: string; rawJs: string; executedError: Error | null } {
   const inspector = inspectHtml(el(ThemeScript, props ?? null));
   const scriptHtml = inspector.html;
@@ -35,14 +35,15 @@ function extractAndRunThemeScript(
   const rawJs = match[1];
 
   let executedError: Error | null = null;
-  const win = contextWindow ?? (globalThis as any).window;
-  const doc = contextDoc ?? (globalThis as any).document;
+  const globalRecord = globalThis as Record<string, unknown>;
+  const win = (contextWindow ?? globalRecord.window) as Record<string, unknown> | undefined;
+  const doc = (contextDoc ?? globalRecord.document) as Record<string, unknown> | undefined;
 
   try {
     const fn = new Function("window", "document", "localStorage", rawJs);
     fn(win, doc, win?.localStorage);
-  } catch (err: any) {
-    executedError = err;
+  } catch (err: unknown) {
+    executedError = err instanceof Error ? err : new Error(String(err));
   }
 
   return { scriptHtml, rawJs, executedError };
@@ -498,7 +499,7 @@ describe("Adversarial Challenge: Milestone 1 Theme Foundations", () => {
     test("3.1 500-cycle rapid theme switching stress harness", () => {
       let currentTheme: string | undefined;
       let currentResolved: string | undefined;
-      let setFn: ((theme: any) => void) | undefined;
+      let setFn: ((theme: "light" | "dark" | "system") => void) | undefined;
 
       function Consumer() {
         const context = useTheme();
@@ -534,7 +535,7 @@ describe("Adversarial Challenge: Milestone 1 Theme Foundations", () => {
 
       const tabBWin = multi.tabB.window;
 
-      tabBWin.addEventListener("storage", (e: any) => {
+      tabBWin.addEventListener("storage", (e: { key?: string; newValue?: string | null }) => {
         if (e.key === "fc-theme") {
           const val = e.newValue;
           if (val === "light" || val === "dark" || val === "system") {

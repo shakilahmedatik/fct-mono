@@ -55,7 +55,12 @@
     "REQUEST_TIMEOUT_MS",
     "DELIVERY_MOCK",
     "SENTRY_DSN",
-    "LOG_LEVEL"
+    "LOG_LEVEL",
+    "RESEND_FROM",
+    "STORAGE_PUBLIC_BASE_URL",
+    "LLM_MODEL",
+    "STORAGE_SIGNED_URL_TTL_SEC",
+    "PORT"
   ],
   "tasks": {
     "build": {

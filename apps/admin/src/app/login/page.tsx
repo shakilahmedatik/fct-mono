@@ -1,6 +1,7 @@
 "use client";
 
 import { authClient } from "@repo/api-client";
+import { fetchSessionUser } from "@repo/api-client/session-user";
 import {
   Alert,
   AlertDescription,
@@ -27,6 +28,38 @@ export default function AdminLoginPage() {
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
+  /**
+   * Read the redirect target from the URL directly.
+   *
+   * `useSearchParams()` would force a Suspense boundary on this statically
+   * prerendered route. Only same-origin, single-slash paths are honoured so a
+   * crafted `?callbackUrl=https://evil.example` cannot turn the sign-in form
+   * into an open redirect.
+   */
+  const safeCallbackUrl = React.useCallback((): string => {
+    const raw = new URLSearchParams(window.location.search).get("callbackUrl");
+    if (!raw) return "/dashboard";
+    if (!raw.startsWith("/") || raw.startsWith("//")) return "/dashboard";
+    return raw;
+  }, []);
+
+  // Someone who already has a valid admin session has no business on this page.
+  // This matters because the session cookie is host-only to the API origin, so
+  // the server-side guard cannot make that determination on its own.
+  React.useEffect(() => {
+    let cancelled = false;
+
+    fetchSessionUser().then((user) => {
+      if (cancelled || !user) return;
+      if (user.role && user.role !== "admin") return; // signed in, but not an admin
+      router.replace(safeCallbackUrl());
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router, safeCallbackUrl]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -41,10 +74,15 @@ export default function AdminLoginPage() {
         return;
       }
 
-      // Read the callback from the URL directly: `useSearchParams()` would
-      // require a Suspense boundary for the statically prerendered route.
-      const callbackUrl = new URLSearchParams(window.location.search).get("callbackUrl");
-      router.push(callbackUrl?.startsWith("/") ? callbackUrl : "/dashboard");
+      // Verify the user is an admin before navigating to protected admin views.
+      const user = await fetchSessionUser();
+      if (user?.role !== "admin") {
+        setErrorMsg("Access restricted: Administrator role required.");
+        setIsLoading(false);
+        return;
+      }
+
+      router.push(safeCallbackUrl());
     } catch {
       setErrorMsg("An unexpected connection error occurred.");
     } finally {

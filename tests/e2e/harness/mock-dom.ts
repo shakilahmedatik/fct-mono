@@ -91,7 +91,7 @@ export class MockClassList {
 
 export class MockDocumentElement {
   public classList = new MockClassList();
-  public style: { colorScheme?: string; [key: string]: any } = {};
+  public style: { colorScheme?: string; [key: string]: string | undefined } = {};
   public attributes = new Map<string, string>();
 
   setAttribute(name: string, value: string): void {
@@ -133,21 +133,64 @@ export class MockMediaQueryList {
   setMatches(matches: boolean): void {
     if (this.matches !== matches) {
       this.matches = matches;
-      const event = { matches, media: this.media };
+      const event = { matches, media: this.media, type: "change" };
       for (const l of this.listeners) {
         if (typeof l === "function") {
-          l(event as any);
+          (l as (event: unknown) => void)(event);
         } else if (l && typeof l.handleEvent === "function") {
-          l.handleEvent(event as any);
+          l.handleEvent(event as unknown as Event);
         }
       }
     }
   }
 }
 
+export type MockEvent = Event & {
+  type: string;
+  key?: string;
+  newValue?: string | null;
+  [key: string]: unknown;
+};
+
+export type MockEventListener =
+  | EventListenerOrEventListenerObject
+  | ((event: MockEvent) => void)
+  | ((event: { key?: string; newValue?: string | null }) => void)
+  | ((event: { key?: string }) => void);
+
+export type MockDocument = {
+  documentElement: MockDocumentElement;
+  addEventListener: (type: string, listener: MockEventListener) => void;
+  removeEventListener: (type: string, listener: MockEventListener) => void;
+  dispatchEvent: (event: { type: string; [key: string]: unknown }) => boolean;
+  createElement: (tag: string) => {
+    tagName: string;
+    classList: MockClassList;
+    style: Record<string, string>;
+    attributes: Map<string, string>;
+    setAttribute(k: string, v: string): void;
+    getAttribute(k: string): string | null;
+  };
+  [key: string]: unknown;
+};
+
+export type MockWindow = {
+  localStorage: MockLocalStorage;
+  document: MockDocument;
+  addEventListener: (type: string, listener: MockEventListener) => void;
+  removeEventListener: (type: string, listener: MockEventListener) => void;
+  dispatchEvent: (event: { type: string; [key: string]: unknown }) => boolean;
+  matchMedia: (query: string) => MockMediaQueryList;
+  innerWidth: number;
+  innerHeight: number;
+  prompt?: (message?: string, _default?: string) => string | null;
+  alert?: (message?: string) => void;
+  [key: string]: unknown;
+};
+
 export interface EmulatedTab {
-  window: any;
-  document: any;
+  window: MockWindow;
+  document: MockDocument;
   localStorage: MockLocalStorage;
   mediaQueryDark: MockMediaQueryList;
   setSystemDarkMode(enabled: boolean): void;
@@ -161,27 +204,27 @@ export function createBrowserContext(sharedStorage?: MockLocalStorage): Emulated
   const documentElement = new MockDocumentElement();
   const mediaQueryDark = new MockMediaQueryList("(prefers-color-scheme: dark)", false);
 
-  const listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
+  const listeners = new Map<string, Set<MockEventListener>>();
 
-  const addEventListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+  const addEventListener = (type: string, listener: MockEventListener) => {
     if (!listeners.has(type)) {
       listeners.set(type, new Set());
     }
     listeners.get(type)!.add(listener);
   };
 
-  const removeEventListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+  const removeEventListener = (type: string, listener: MockEventListener) => {
     listeners.get(type)?.delete(listener);
   };
 
-  const dispatchEvent = (event: any): boolean => {
+  const dispatchEvent = (event: { type: string; [key: string]: unknown }): boolean => {
     const set = listeners.get(event.type);
     if (!set) return true;
     for (const l of set) {
       if (typeof l === "function") {
-        l(event);
+        (l as (event: unknown) => void)(event);
       } else if (l && typeof l.handleEvent === "function") {
-        l.handleEvent(event);
+        l.handleEvent(event as unknown as Event);
       }
     }
     return true;
@@ -234,7 +277,7 @@ export function createBrowserContext(sharedStorage?: MockLocalStorage): Emulated
 }
 
 let _activeGlobalContext: EmulatedTab | null = null;
-const originalGlobals: Partial<Record<string, any>> = {};
+const originalGlobals: Partial<Record<string, unknown>> = {};
 
 /**
  * Installs the emulated browser environment onto globalThis
@@ -242,20 +285,21 @@ const originalGlobals: Partial<Record<string, any>> = {};
 export function setupDOM(customContext?: EmulatedTab): EmulatedTab {
   const ctx = customContext ?? createBrowserContext();
   _activeGlobalContext = ctx;
+  const globalRecord = globalThis as Record<string, unknown>;
 
-  if (typeof (globalThis as any).window !== "undefined") {
-    originalGlobals.window = (globalThis as any).window;
+  if (typeof globalRecord.window !== "undefined") {
+    originalGlobals.window = globalRecord.window;
   }
-  if (typeof (globalThis as any).document !== "undefined") {
-    originalGlobals.document = (globalThis as any).document;
+  if (typeof globalRecord.document !== "undefined") {
+    originalGlobals.document = globalRecord.document;
   }
-  if (typeof (globalThis as any).localStorage !== "undefined") {
-    originalGlobals.localStorage = (globalThis as any).localStorage;
+  if (typeof globalRecord.localStorage !== "undefined") {
+    originalGlobals.localStorage = globalRecord.localStorage;
   }
 
-  (globalThis as any).window = ctx.window;
-  (globalThis as any).document = ctx.document;
-  (globalThis as any).localStorage = ctx.localStorage;
+  globalRecord.window = ctx.window;
+  globalRecord.document = ctx.document;
+  globalRecord.localStorage = ctx.localStorage;
 
   return ctx;
 }
@@ -264,22 +308,24 @@ export function setupDOM(customContext?: EmulatedTab): EmulatedTab {
  * Restores globalThis back to original state
  */
 export function teardownDOM(): void {
+  const globalRecord = globalThis as Record<string, unknown>;
+
   if (originalGlobals.window) {
-    (globalThis as any).window = originalGlobals.window;
+    globalRecord.window = originalGlobals.window;
   } else {
-    delete (globalThis as any).window;
+    delete globalRecord.window;
   }
 
   if (originalGlobals.document) {
-    (globalThis as any).document = originalGlobals.document;
+    globalRecord.document = originalGlobals.document;
   } else {
-    delete (globalThis as any).document;
+    delete globalRecord.document;
   }
 
   if (originalGlobals.localStorage) {
-    (globalThis as any).localStorage = originalGlobals.localStorage;
+    globalRecord.localStorage = originalGlobals.localStorage;
   } else {
-    delete (globalThis as any).localStorage;
+    delete globalRecord.localStorage;
   }
 
   _activeGlobalContext = null;

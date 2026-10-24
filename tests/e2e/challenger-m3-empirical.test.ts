@@ -79,6 +79,7 @@ mock.module("next/link", () => ({
 // Dynamically import component under test so mocks take effect
 const { SiteHeader } = await import("../../apps/web/src/components/site-header");
 const { SiteFooter } = await import("../../apps/web/src/components/site-footer");
+const { appUrl } = await import("../../apps/web/src/lib/config");
 
 import { ThemeProvider } from "../../packages/ui/src";
 
@@ -168,11 +169,11 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
       expect(inspector.contains("lucide-sun")).toBeTrue();
 
       // Verify Sign In link pointing to console auth
-      expect(inspector.contains('href="http://localhost:3001/login"')).toBeTrue();
+      expect(inspector.contains(`href="${appUrl("/login")}"`)).toBeTrue();
       expect(inspector.contains("Sign In")).toBeTrue();
 
       // Verify Console primary CTA link
-      expect(inspector.contains('href="http://localhost:3001"')).toBeTrue();
+      expect(inspector.contains(`href="${appUrl("/")}"`)).toBeTrue();
       expect(inspector.contains("Console")).toBeTrue();
       expect(inspector.contains("lucide-arrow-right")).toBeTrue();
     });
@@ -286,7 +287,7 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
       expect(inspector.contains('href="/blog"')).toBeTrue();
 
       // Resource links
-      expect(inspector.contains('href="http://localhost:3001"')).toBeTrue(); // Documentation
+      expect(inspector.contains(`href="${appUrl("/")}"`)).toBeTrue(); // Documentation
       expect(inspector.contains('href="/contact"')).toBeTrue(); // Community & Careers & Contact
       expect(inspector.contains('href="https://status.firstcup.tech"')).toBeTrue(); // Status
 

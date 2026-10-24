@@ -437,9 +437,9 @@ describe("Tier 1: Feature Coverage", () => {
       const routes = [
         path.join(APPS_PATH, "console/src/app/layout.tsx"),
         path.join(APPS_PATH, "console/src/app/(auth)/login/page.tsx"),
-        path.join(APPS_PATH, "console/src/app/dashboard/page.tsx"),
-        path.join(APPS_PATH, "console/src/app/preferences/page.tsx"),
-        path.join(APPS_PATH, "console/src/app/billing/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/dashboard/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/preferences/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/billing/page.tsx"),
       ];
 
       for (const route of routes) {
@@ -457,10 +457,10 @@ describe("Tier 1: Feature Coverage", () => {
     test("1.22 [F30-F34] apps/admin defines admin layout, dashboard, users, digests, and playground", () => {
       const routes = [
         path.join(APPS_PATH, "admin/src/app/layout.tsx"),
-        path.join(APPS_PATH, "admin/src/app/dashboard/page.tsx"),
-        path.join(APPS_PATH, "admin/src/app/users/page.tsx"),
-        path.join(APPS_PATH, "admin/src/app/digests/page.tsx"),
-        path.join(APPS_PATH, "admin/src/app/playground/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/users/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/digests/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/playground/page.tsx"),
       ];
 
       for (const route of routes) {

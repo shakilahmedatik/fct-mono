@@ -1,3 +1,4 @@
+import { type IdempotencyStore, runIdempotently } from "../../lib/idempotency";
 import { redis } from "../../lib/redis";
 import { logger } from "../../middleware/logger";
 import { billingRepository } from "./repository";
@@ -12,46 +13,45 @@ const HANDLED_EVENTS = new Set([
 
 const EVENT_DEDUPE_TTL_SECONDS = 60 * 60 * 24 * 7;
 
-export const billingService = {
-  async handlePaddleWebhook(
-    event: {
-      event_type: string;
-      event_id?: string;
-      data: Record<string, unknown>;
-    },
-    options: { eventId?: string } = {},
-  ) {
+/**
+ * Thrown when a second delivery of the same event arrives while the first is
+ * still being written.
+ *
+ * The route turns this into a 500, which is exactly what makes Paddle redeliver:
+ * reporting success here would acknowledge an event whose subscription write has
+ * not happened yet, and the paid upgrade would be lost.
+ */
+export class EventInFlightError extends Error {
+  constructor(eventId: string) {
+    super(`Paddle event ${eventId} is still being processed`);
+    this.name = "EventInFlightError";
+  }
+}
+
+export type PaddleEvent = {
+  event_type: string;
+  event_id?: string;
+  data: Record<string, unknown>;
+};
+
+/**
+ * Collaborators the service needs.
+ *
+ * Injected rather than imported directly so the dedupe-marker behaviour can be
+ * exercised against fakes. A Bun module mock cannot do this: `app.ts` already
+ * imports the real repository and Redis client, so the mock is registered too
+ * late to replace the references captured at load time.
+ */
+export type BillingDependencies = {
+  repository: typeof billingRepository;
+  store: IdempotencyStore;
+};
+
+export function createBillingService(deps: BillingDependencies) {
+  const { repository, store } = deps;
+
+  const applyEvent = async (event: PaddleEvent): Promise<void> => {
     const { event_type, data } = event;
-    const eventId = options.eventId ?? event.event_id;
-
-    if (!HANDLED_EVENTS.has(event_type)) {
-      logger.info({ eventType: event_type }, "Ignoring unhandled Paddle event type");
-      return { received: true, handled: false };
-    }
-
-    // Paddle retries webhooks. Applying the same event twice must be a no-op.
-    if (eventId) {
-      try {
-        const claimed = await redis.set(
-          `paddle:event:${eventId}`,
-          "1",
-          "EX",
-          EVENT_DEDUPE_TTL_SECONDS,
-          "NX",
-        );
-        if (claimed !== "OK") {
-          logger.info({ eventId, eventType: event_type }, "Paddle event already processed");
-          return { received: true, handled: false, duplicate: true };
-        }
-      } catch (error) {
-        // Redis being unavailable must not block legitimate billing updates;
-        // the worst case is a repeated (idempotent) subscription write.
-        logger.warn(
-          { err: error instanceof Error ? error.message : String(error), eventId },
-          "Could not record Paddle event id; continuing without deduplication",
-        );
-      }
-    }
 
     switch (event_type) {
       case "subscription.created":
@@ -67,7 +67,7 @@ export const billingService = {
           break;
         }
 
-        await billingRepository.updateSubscription(userId, {
+        await repository.updateSubscription(userId, {
           paddleCustomerId: data.customer_id ? String(data.customer_id) : undefined,
           paddleSubscriptionId: data.id ? String(data.id) : undefined,
           subscriptionStatus: "active",
@@ -76,9 +76,9 @@ export const billingService = {
         break;
       }
       case "subscription.canceled": {
-        const user = await billingRepository.findByPaddleSubscriptionId(String(data.id));
+        const user = await repository.findByPaddleSubscriptionId(String(data.id));
         if (user) {
-          await billingRepository.updateSubscription(user.id, {
+          await repository.updateSubscription(user.id, {
             subscriptionStatus: "canceled",
             plan: "FREE",
           });
@@ -86,9 +86,9 @@ export const billingService = {
         break;
       }
       case "subscription.past_due": {
-        const user = await billingRepository.findByPaddleSubscriptionId(String(data.id));
+        const user = await repository.findByPaddleSubscriptionId(String(data.id));
         if (user) {
-          await billingRepository.updateSubscription(user.id, {
+          await repository.updateSubscription(user.id, {
             subscriptionStatus: "past_due",
           });
         }
@@ -97,7 +97,49 @@ export const billingService = {
       default:
         break;
     }
+  };
 
-    return { received: true, handled: true };
-  },
-};
+  return {
+    async handlePaddleWebhook(event: PaddleEvent, options: { eventId?: string } = {}) {
+      const { event_type } = event;
+      const eventId = options.eventId ?? event.event_id;
+
+      if (!HANDLED_EVENTS.has(event_type)) {
+        logger.info({ eventType: event_type }, "Ignoring unhandled Paddle event type");
+        return { received: true, handled: false };
+      }
+
+      // Paddle retries webhooks, so applying the same event twice must be a
+      // no-op. The claim is deliberately two-state: the event is only recorded
+      // as handled once the database write has committed, and a failed write
+      // deletes the claim so the retry is actually applied. Claiming before the
+      // write meant a transient database error silently downgraded a paying
+      // customer to FREE — the retry came back as `duplicate` and was dropped.
+      if (!eventId) {
+        await applyEvent(event);
+        return { received: true, handled: true };
+      }
+
+      const outcome = await runIdempotently(
+        store,
+        `paddle:event:${eventId}`,
+        { doneTtlSeconds: EVENT_DEDUPE_TTL_SECONDS },
+        () => applyEvent(event),
+        { label: "paddle-event", log: logger },
+      );
+
+      if (outcome === "duplicate") {
+        return { received: true, handled: false, duplicate: true };
+      }
+
+      if (outcome === "in-flight") {
+        // Retryable: the route answers 500 so Paddle delivers the event again.
+        throw new EventInFlightError(eventId);
+      }
+
+      return { received: true, handled: true };
+    },
+  };
+}
+
+export const billingService = createBillingService({ repository: billingRepository, store: redis });

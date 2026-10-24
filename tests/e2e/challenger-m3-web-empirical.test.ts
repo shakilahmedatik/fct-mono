@@ -48,6 +48,7 @@ import {
 } from "../../apps/web/src/components/audio-digest-preview";
 import { SiteFooter } from "../../apps/web/src/components/site-footer";
 import { SiteHeader } from "../../apps/web/src/components/site-header";
+import { appUrl } from "../../apps/web/src/lib/config";
 import { ThemeProvider } from "../../packages/ui/src";
 import { inspectHtml } from "./harness/test-utils";
 
@@ -93,9 +94,9 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
 
-      // Primary CTA: Get Started Free linking to Console (http://localhost:3001)
+      // Primary CTA: Get Started Free linking to Console (appUrl("/"))
       expect(inspector.contains("Get Started Free")).toBeTrue();
-      expect(inspector.hasAttribute("href", "http://localhost:3001")).toBeTrue();
+      expect(inspector.hasAttribute("href", appUrl("/"))).toBeTrue();
 
       // Secondary CTA: Listen to Sample linking to #preview anchor
       expect(inspector.contains("Listen to Sample")).toBeTrue();
@@ -536,7 +537,7 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       // Header actions
       expect(inspector.contains("Sign In")).toBeTrue();
       expect(inspector.contains("Console")).toBeTrue();
-      expect(inspector.hasAttribute("href", "http://localhost:3001")).toBeTrue();
+      expect(inspector.hasAttribute("href", appUrl("/"))).toBeTrue();
 
       // Theme toggle wrapper
       expect(

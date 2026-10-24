@@ -108,6 +108,7 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
 
   const masterDigestId = existingMasterDigest?.id ?? crypto.randomUUID();
   let digestItemsCreated = existingMasterDigest?.items.length ?? 0;
+  let masterDigestAlreadyExisted = false;
 
   if (!existingMasterDigest) {
     // 3a. The (fallible) script generation happens BEFORE the database writes,
@@ -117,17 +118,26 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
 
     // 3b. Digest, items and audio brief in a single transaction.
     await db.transaction(async (tx) => {
-      await tx.insert(schema.digests).values({
-        id: masterDigestId,
-        userId: null,
-        digestType: "daily_audio",
-        status: "generated",
-        title: `Master Tech Briefing — ${formattedDateStr}`,
-        digestDate: now,
-        generatedAt: new Date(),
-        isMaster: true,
-        degraded,
-      });
+      const inserted = await tx
+        .insert(schema.digests)
+        .values({
+          id: masterDigestId,
+          userId: null,
+          digestType: "daily_audio",
+          status: "generated",
+          title: `Master Tech Briefing — ${formattedDateStr}`,
+          digestDate: now,
+          generatedAt: new Date(),
+          isMaster: true,
+          degraded,
+        })
+        .onConflictDoNothing()
+        .returning({ id: schema.digests.id });
+
+      if (inserted.length === 0) {
+        masterDigestAlreadyExisted = true;
+        return;
+      }
 
       if (masterStories.length > 0) {
         await tx.insert(schema.digestItems).values(
@@ -165,6 +175,13 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
         deliveryStatus: "pending",
       });
     });
+
+    if (masterDigestAlreadyExisted) {
+      workerLogger.info(
+        { masterDigestId, digestDate: dayStart.toISOString() },
+        "Master digest for this date already exists — skipping insert",
+      );
+    }
   } else {
     workerLogger.info(
       { masterDigestId, digestDate: dayStart.toISOString() },
@@ -220,6 +237,11 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
 
   const durationMs = Date.now() - startedAt;
 
+  // A run that collected errors is not a successful run. Reporting `success:
+  // true` while `errors` is non-empty made monitoring read green during a day
+  // where the blog post failed to publish or cohorts were silently skipped.
+  const success = errors.length === 0;
+
   workerLogger.info(
     {
       masterDigestId,
@@ -230,13 +252,17 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
       audioJobsEnqueued,
       deliveryJobsEnqueued,
       degraded,
+      success,
+      errors,
       durationMs,
     },
-    "🎉 Autonomous Intelligence Pipeline completed successfully!",
+    success
+      ? "🎉 Autonomous Intelligence Pipeline completed successfully!"
+      : "⚠️  Autonomous Intelligence Pipeline completed WITH ERRORS",
   );
 
   return {
-    success: true,
+    success,
     masterDigestId,
     blogPostSlug,
     itemsIngested: rawSignals.length,

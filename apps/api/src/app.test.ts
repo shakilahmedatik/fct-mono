@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
+import { Hono } from "hono";
 import { app } from "./app";
 import { isBanActive } from "./middleware/auth-guard";
+import { requestTimeout } from "./middleware/timeout";
+import { findServerOnlyProfileFields } from "./modules/user/profile-fields";
 
 describe("First Cup Tech Hono API App", () => {
   it("GET /health returns 200 and healthy service payload", async () => {
@@ -210,4 +213,136 @@ describe("Ban enforcement", () => {
   it("does not treat an unparseable expiry as lifted — an unban must be explicit", () => {
     expect(isBanActive({ id: "u1", banned: true, banExpires: "not-a-date" })).toBe(true);
   });
+});
+
+describe("Health probes are not rate limited", () => {
+  /**
+   * The probes used to sit behind the global limiter, so a flood made every
+   * replica answer 429 to the orchestrator and the healthy pods got restarted —
+   * attacker traffic causing a self-inflicted outage.
+   */
+  it("registers the probe routes before the global rate limiter", () => {
+    const routes = app.routes;
+
+    const healthIndex = routes.findIndex((r) => r.path === "/health");
+    const readyIndex = routes.findIndex((r) => r.path === "/ready");
+    const limiterIndex = routes.findIndex(
+      (r) =>
+        (r.path === "*" || r.path === "/*") &&
+        r.method === "ALL" &&
+        /rateLimiter/.test(r.handler.name || ""),
+    );
+
+    expect(healthIndex).toBeGreaterThan(-1);
+    expect(readyIndex).toBeGreaterThan(-1);
+    expect(healthIndex).toBeLessThan(limiterIndex);
+    expect(readyIndex).toBeLessThan(limiterIndex);
+  });
+});
+
+describe("requestTimeout", () => {
+  it("answers 504 and aborts the handler when the deadline passes", async () => {
+    let aborted = false;
+
+    const slow = new Hono().use("*", requestTimeout(25)).get("/slow", async (c) => {
+      // A handler that honours the signal stops when the deadline passes.
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 5_000);
+        c.req.raw.signal.addEventListener("abort", () => {
+          aborted = true;
+          clearTimeout(timer);
+          reject(new Error("aborted"));
+        });
+      });
+      return c.json({ ok: true });
+    });
+
+    const res = await slow.request("/slow");
+
+    // 503 told the client this service was unavailable; 504 says an upstream
+    // dependency failed to answer in time.
+    expect(res.status).toBe(504);
+    expect(aborted).toBe(true);
+  });
+
+  it("lets a fast request through untouched", async () => {
+    const fast = new Hono()
+      .use("*", requestTimeout(1_000))
+      .get("/fast", (c) => c.json({ ok: true }));
+
+    const res = await fast.request("/fast");
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("PATCH /user/profile cannot self-assert telegramChatId", () => {
+  it("flags the field in a raw body", () => {
+    expect(findServerOnlyProfileFields({ name: "Ada", telegramChatId: "12345" })).toEqual([
+      "telegramChatId",
+    ]);
+  });
+
+  it("flags the field in a validated payload even if the raw body is unavailable", () => {
+    expect(findServerOnlyProfileFields({ telegramChatId: "12345" }, undefined)).toEqual([
+      "telegramChatId",
+    ]);
+  });
+
+  it("allows an ordinary profile update", () => {
+    expect(
+      findServerOnlyProfileFields({ name: "Ada", persona: "concise", telegramUsername: "ada" }),
+    ).toEqual([]);
+  });
+
+  it("tolerates a non-object body without throwing", () => {
+    expect(findServerOnlyProfileFields(undefined, null, "telegramChatId", 42)).toEqual([]);
+  });
+});
+
+describe("Newsletter subscribe validation still applies", () => {
+  it("rejects a malformed address before any database work", async () => {
+    const res = await app.request("/newsletter/subscribe", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "not-an-email" }),
+    });
+
+    // The re-subscribe behaviour itself needs a database, so it is not asserted
+    // here. The route implementation is what changed: the upsert that forced
+    // `status: "active"` is gone, and an existing unsubscribed row is answered
+    // 409 with `needsConfirmation` instead of being flipped back to active.
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("Public write endpoints are throttled per route", () => {
+  /**
+   * These endpoints are unauthenticated and had no throttle of their own, so the
+   * only limit in front of them was the global 120/min — one call site
+   * repo-wide.
+   */
+  for (const path of ["/newsletter/subscribe", "/contact"]) {
+    it(`${path} stops accepting writes after the per-route ceiling`, async () => {
+      let limited: Response | null = null;
+
+      // Five per hour is the configured ceiling; the sixth must be refused
+      // before the handler ever runs. The body is deliberately invalid so any
+      // request that is NOT throttled fails validation instead of reaching the
+      // database.
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const res = await app.request(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        if (res.status === 429) {
+          limited = res;
+          break;
+        }
+      }
+
+      expect(limited).not.toBeNull();
+      expect(limited?.headers.get("retry-after")).toBeTruthy();
+    });
+  }
 });

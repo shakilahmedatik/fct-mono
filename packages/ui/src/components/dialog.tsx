@@ -2,14 +2,39 @@
 
 import { X } from "lucide-react";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
 
 interface DialogContextValue {
   open: boolean;
   setOpen: (open: boolean) => void;
+  titleId: string;
+  descriptionId: string;
 }
 
 const DialogContext = React.createContext<DialogContextValue | undefined>(undefined);
+
+export interface DialogPortalProps {
+  children?: React.ReactNode;
+  container?: HTMLElement | null;
+}
+
+export function DialogPortal({ children, container }: DialogPortalProps) {
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!mounted || typeof document === "undefined") {
+    return <>{children}</>;
+  }
+
+  const target = container ?? (document.body as HTMLElement | null);
+  if (!target) return <>{children}</>;
+
+  return createPortal(children, target);
+}
 
 export interface DialogProps {
   children?: React.ReactNode;
@@ -38,7 +63,14 @@ export function Dialog({
     [isControlled, onOpenChange],
   );
 
-  const contextValue = React.useMemo(() => ({ open, setOpen }), [open, setOpen]);
+  const baseId = React.useId();
+  const titleId = `dialog-title-${baseId}`;
+  const descriptionId = `dialog-desc-${baseId}`;
+
+  const contextValue = React.useMemo(
+    () => ({ open, setOpen, titleId, descriptionId }),
+    [open, setOpen, titleId, descriptionId],
+  );
 
   return <DialogContext.Provider value={contextValue}>{children}</DialogContext.Provider>;
 }
@@ -75,6 +107,8 @@ DialogTrigger.displayName = "DialogTrigger";
 
 export interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement> {
   hideCloseButton?: boolean;
+  /** Whether to render the dialog inside a React portal. Defaults to true. */
+  portal?: boolean;
 }
 
 /**
@@ -128,7 +162,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 }
 
 export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
-  ({ className, children, hideCloseButton = false, ...props }, ref) => {
+  ({ className, children, hideCloseButton = false, portal = true, ...props }, ref) => {
     const dialog = useDialog();
     const isOpen = dialog ? dialog.open : true;
     const dialogRef = React.useRef(dialog);
@@ -244,11 +278,13 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
 
     if (!isOpen) return null;
 
-    return (
+    const modalContent = (
       <div
         className="fixed inset-0 z-50 flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
+        aria-labelledby={props["aria-labelledby"] ?? dialog?.titleId}
+        aria-describedby={props["aria-describedby"] ?? dialog?.descriptionId}
       >
         {/* Backdrop */}
         <div
@@ -280,6 +316,12 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
         </div>
       </div>
     );
+
+    if (portal) {
+      return <DialogPortal>{modalContent}</DialogPortal>;
+    }
+
+    return modalContent;
   },
 );
 DialogContent.displayName = "DialogContent";
@@ -292,21 +334,33 @@ DialogHeader.displayName = "DialogHeader";
 export const DialogTitle = React.forwardRef<
   HTMLHeadingElement,
   React.HTMLAttributes<HTMLHeadingElement>
->(({ className, ...props }, ref) => (
-  <h2
-    ref={ref}
-    className={cn("text-lg font-semibold leading-none tracking-tight text-foreground", className)}
-    {...props}
-  />
-));
+>(({ className, id, ...props }, ref) => {
+  const dialog = useDialog();
+  return (
+    <h2
+      ref={ref}
+      id={id ?? dialog?.titleId}
+      className={cn("text-lg font-semibold leading-none tracking-tight text-foreground", className)}
+      {...props}
+    />
+  );
+});
 DialogTitle.displayName = "DialogTitle";
 
 export const DialogDescription = React.forwardRef<
   HTMLParagraphElement,
   React.HTMLAttributes<HTMLParagraphElement>
->(({ className, ...props }, ref) => (
-  <p ref={ref} className={cn("text-sm text-muted-foreground mt-2", className)} {...props} />
-));
+>(({ className, id, ...props }, ref) => {
+  const dialog = useDialog();
+  return (
+    <p
+      ref={ref}
+      id={id ?? dialog?.descriptionId}
+      className={cn("text-sm text-muted-foreground mt-2", className)}
+      {...props}
+    />
+  );
+});
 DialogDescription.displayName = "DialogDescription";
 
 export const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (

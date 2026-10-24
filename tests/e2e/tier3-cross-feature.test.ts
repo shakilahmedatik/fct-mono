@@ -236,17 +236,20 @@ describe("Tier 3: Cross-Feature Combinations (Pairwise)", () => {
       // Tab A initial state: light
       multiTab.tabA.localStorage.setItem("fc-theme", "light");
 
-      let tabBNotifiedTheme: any = null;
-      multiTab.tabB.window.addEventListener("storage", (e: any) => {
-        if (e.key === "fc-theme") {
-          tabBNotifiedTheme = e.newValue;
-        }
-      });
+      let tabBNotifiedTheme: string | null = null;
+      multiTab.tabB.window.addEventListener(
+        "storage",
+        (e: { key?: string; newValue?: string | null }) => {
+          if (e.key === "fc-theme") {
+            tabBNotifiedTheme = e.newValue ?? null;
+          }
+        },
+      );
 
       // Tab A changes theme to dark
       multiTab.syncTabAtoTabB("fc-theme", "dark");
 
-      expect(tabBNotifiedTheme).toBe("dark");
+      expect(tabBNotifiedTheme as string | null).toBe("dark");
       expect(multiTab.tabB.localStorage.getItem("fc-theme")).toBe("dark");
     });
 
@@ -256,7 +259,7 @@ describe("Tier 3: Cross-Feature Combinations (Pairwise)", () => {
       let targetSyncCount = 0;
       let otherSyncCount = 0;
 
-      multiTab.tabB.window.addEventListener("storage", (e: any) => {
+      multiTab.tabB.window.addEventListener("storage", (e: { key?: string }) => {
         if (e.key === "fc-theme") {
           targetSyncCount++;
         } else {

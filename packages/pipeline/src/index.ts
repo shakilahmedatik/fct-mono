@@ -18,6 +18,7 @@ export {
   getAISettings,
   saveAISettings,
   testAIConnection,
+  toSerializableAIConfig,
 } from "./ai";
 // Audio
 export {

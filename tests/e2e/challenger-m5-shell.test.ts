@@ -137,8 +137,9 @@ const RootLayout = (await import("../../apps/admin/src/app/layout")).default;
 const metadata = (await import("../../apps/admin/src/app/layout")).metadata;
 const { AdminShell } = await import("../../apps/admin/src/components/admin-shell");
 const { AdminSidebar } = await import("../../apps/admin/src/components/admin-sidebar");
-const AdminDashboardPage = (await import("../../apps/admin/src/app/dashboard/page")).default;
-const RootAdminPage = (await import("../../apps/admin/src/app/page")).default;
+const { appUrl, webUrl } = await import("../../apps/admin/src/lib/config");
+const AdminDashboardPage = (await import("../../apps/admin/src/app/(app)/dashboard/page")).default;
+const RootAdminPage = (await import("../../apps/admin/src/app/(app)/page")).default;
 
 import { ThemeProvider } from "../../packages/ui/src";
 
@@ -243,7 +244,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
         path.join(APPS_PATH, "admin/src/app/layout.tsx"),
         path.join(APPS_PATH, "admin/src/components/admin-shell.tsx"),
         path.join(APPS_PATH, "admin/src/components/admin-sidebar.tsx"),
-        path.join(APPS_PATH, "admin/src/app/dashboard/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
       ];
 
       const hexColorRegex = /#[0-9a-fA-F]{3,8}\b/g;
@@ -381,15 +382,15 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       expect(inspector.contains("Theme")).toBeTrue();
 
       // Cross-application navigation links
-      expect(inspector.contains('href="http://localhost:3001"')).toBeTrue();
+      expect(inspector.contains(`href="${appUrl("/")}"`)).toBeTrue();
       expect(inspector.contains("User Console")).toBeTrue();
-      expect(inspector.contains('href="http://localhost:3000"')).toBeTrue();
+      expect(inspector.contains(`href="${webUrl("/")}"`)).toBeTrue();
       expect(inspector.contains("Marketing")).toBeTrue();
       expect(inspector.contains('rel="noreferrer"')).toBeTrue();
       expect(inspector.contains('target="_blank"')).toBeTrue();
     });
 
-    test("2.5 Root page redirect contract: apps/admin/src/app/page.tsx executes redirect('/dashboard')", () => {
+    test("2.5 Root page redirect contract: apps/admin/src/app/(app)/page.tsx executes redirect('/dashboard')", () => {
       expect(() => {
         RootAdminPage();
       }).toThrow(/NEXT_REDIRECT:\/dashboard/);
@@ -608,7 +609,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       expect(inspector.contains("—")).toBeTrue();
 
       const dashSrc = fs.readFileSync(
-        path.join(APPS_PATH, "admin/src/app/dashboard/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
         "utf8",
       );
       for (const field of [
@@ -647,7 +648,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
 
       // The list renders one row per account with a plan and a status badge.
       const dashSrc = fs.readFileSync(
-        path.join(APPS_PATH, "admin/src/app/dashboard/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
         "utf8",
       );
       expect(dashSrc.includes("recentUsers.map((user) =>")).toBeTrue();
@@ -703,7 +704,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
 
       // Table column headers are part of the table markup.
       const dashSrc = fs.readFileSync(
-        path.join(APPS_PATH, "admin/src/app/dashboard/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
         "utf8",
       );
       for (const column of [
@@ -721,7 +722,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
 
     test("5.2 Skeleton loading fallbacks: source verification of skeleton UI during data refresh", () => {
       const dashSrc = fs.readFileSync(
-        path.join(APPS_PATH, "admin/src/app/dashboard/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
         "utf8",
       );
 
@@ -748,7 +749,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
 
     test("5.3 Empty state fallbacks: renders EmptyState when queue list or user list is empty", () => {
       const dashSrc = fs.readFileSync(
-        path.join(APPS_PATH, "admin/src/app/dashboard/page.tsx"),
+        path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
         "utf8",
       );
 

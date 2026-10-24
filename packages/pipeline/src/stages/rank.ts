@@ -1,5 +1,7 @@
 import { generateCompletion } from "../ai";
 import type { ClusteredStory, RankedStory } from "../types";
+import { mapWithConcurrency } from "./concurrency";
+import { fenceUntrusted } from "./prompt-fence";
 
 export const SOURCE_WEIGHTS: Record<string, number> = {
   hackernews: 1.15,
@@ -10,6 +12,15 @@ export const SOURCE_WEIGHTS: Record<string, number> = {
   producthunt: 1.0,
 };
 
+/** Cap on how many "why it matters" calls may run at once. */
+const WHY_IT_MATTERS_CONCURRENCY = 5;
+
+/**
+ * Explain why a story matters.
+ *
+ * The inputs are third-party content scraped from RSS/HN/Reddit, so they are
+ * treated as untrusted and fenced. See {@link fenceUntrusted}.
+ */
 export async function generateWhyItMatters(
   title: string,
   summary: string,
@@ -17,9 +28,9 @@ export async function generateWhyItMatters(
 ): Promise<string> {
   const prompt = `Given the following tech news story, write a concise 1-2 sentence explanation of why this matters for software engineers and tech startups.
 
-Title: ${title}
-Summary: ${summary}
-Topics: ${topics.join(", ")}
+${fenceUntrusted("Title", title)}
+${fenceUntrusted("Summary", summary)}
+${fenceUntrusted("Topics", topics.join(", "))}
 
 Focus on architectural impact, productivity, security, or business value. Do not use generic filler words.`;
 
@@ -40,6 +51,14 @@ export interface RankingOptions {
   topicBonus?: number;
   maxPerSource?: number;
   maxPerTopic?: number;
+  /**
+   * Per-run memo for "why it matters" judgements, keyed by story id.
+   *
+   * The value depends only on the story, never on the user, so sharing one map
+   * across a cohort collapses N×users identical LLM calls into N. Pass the same
+   * map for every user in a run.
+   */
+  whyItMattersCache?: Map<string, string>;
 }
 
 /** A story together with its computed rank score. */
@@ -178,25 +197,45 @@ export async function rankAndSelectStories(
     preferredTopics: options?.preferredTopics,
   });
 
-  // Now concurrently generate AI "Why it matters" judgements for selected stories only
-  const aiTasks = selectedItems.map(async (item, idx) => {
-    const whyItMatters = await generateWhyItMatters(
-      item.story.canonicalTitle,
-      item.story.signals[0]?.summary || "",
-      item.story.topics,
-    );
+  /**
+   * `generateWhyItMatters` depends only on the story's own title, summary and
+   * topics — never on the user. Ranking is therefore identical for every
+   * subscriber in a cohort, and recomputing it per user multiplied one LLM call
+   * by the size of the cohort.
+   *
+   * A per-run memo collapses that back to one call per distinct story. The map
+   * is shared by reference through the cohort loop (see `cohorts.ts`), so a
+   * single pipeline run pays for each story exactly once.
+   */
+  const cache = options?.whyItMattersCache;
 
-    return {
-      story: item.story,
-      rankScore: Number(item.rankScore.toFixed(3)),
-      whyItMatters,
-      position: idx + 1,
-    };
-  });
+  const resolved = await mapWithConcurrency(
+    selectedItems,
+    WHY_IT_MATTERS_CONCURRENCY,
+    async (item, idx) => {
+      const summary = item.story.signals[0]?.summary || "";
 
-  const resolved = await Promise.all(aiTasks);
+      let whyItMatters = cache?.get(item.story.id);
+      if (whyItMatters === undefined) {
+        whyItMatters = await generateWhyItMatters(
+          item.story.canonicalTitle,
+          summary,
+          item.story.topics,
+        );
+        cache?.set(item.story.id, whyItMatters);
+      }
 
-  // Sort them by position again to guarantee order after Promise.all
+      return {
+        story: item.story,
+        rankScore: Number(item.rankScore.toFixed(3)),
+        whyItMatters,
+        position: idx + 1,
+      };
+    },
+  );
+
+  // `mapWithConcurrency` preserves order, but sorting on `position` keeps the
+  // contract explicit rather than implied.
   resolved.sort((a, b) => a.position - b.position);
 
   return resolved;

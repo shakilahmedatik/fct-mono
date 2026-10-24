@@ -34,15 +34,23 @@ export const digestRouter = new Hono<AppBindings>()
     const digest = await digestService.getDigestById(id, user.id);
     return c.json({ digest });
   })
+  // The digest id always comes from the path. The body may repeat it (the shared
+  // schema still accepts an optional `digestId`), but the path wins so a caller
+  // cannot write feedback against a digest they do not name in the URL.
   .post("/:id/feedback", zValidator("json", feedbackSchema), async (c) => {
     const user = c.get("user");
     const digestId = c.req.param("id");
     const data = c.req.valid("json");
-    const feedback = await digestService.submitFeedback(user.id, { ...data, digestId });
+    const feedback = await digestService.submitFeedback(user.id, {
+      ...data,
+      digestId,
+    });
     return c.json({ feedback });
   })
   .post("/trigger", async (c) => {
     const user = c.get("user");
-    const result = await digestService.triggerGeneration(user.id);
+    // The stored plan is the entitlement; it was read by nothing before, so any
+    // account on any plan could enqueue a full paid pipeline run.
+    const result = await digestService.triggerGeneration(user.id, user.plan);
     return c.json(result);
   });

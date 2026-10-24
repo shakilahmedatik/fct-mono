@@ -41,6 +41,7 @@ import {
   saveAudioSettings,
   serializeForTransport,
   testAIConnection,
+  toSerializableAIConfig,
 } from "@repo/pipeline";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -76,7 +77,7 @@ function escapeHtml(input: string): string {
  */
 function withoutKeyMaterial<T extends object>(provider: T): T {
   const record = provider as Record<string, unknown>;
-  const { maskedKey: _maskedKey, baseURL, ...rest } = record;
+  const { apiKey: _apiKey, baseURL, ...rest } = record;
   if (record.id !== "local" && baseURL !== undefined) {
     rest.baseURL = baseURL;
   }
@@ -1125,7 +1126,12 @@ export const playgroundRouter = new Hono<AppBindings>()
           // Pass sessionId so the worker / dashboard can correlate the queue job
           // back to the playground run that triggered it.
           sourceSessionId: sessionId,
-          aiConfig,
+          // Only the serialisable descriptor is enqueued. The resolved provider
+          // config carries a raw `apiKey`; writing it into the BullMQ payload
+          // persisted a live LLM credential in Redis and handed it back to the
+          // browser through `GET /admin/playground/queues/:name/jobs`. The worker
+          // resolves the provider itself from the provider id.
+          ...(aiConfig ? { aiConfig: toSerializableAIConfig(aiConfig) } : {}),
         },
         // A deterministic job id means repeated clicks cannot pile up
         // duplicate production runs.

@@ -1,3 +1,4 @@
+import { parseEnv } from "@repo/shared-types/env";
 import { setupJobSchedulers } from "./cron/schedulers";
 import { getReadinessChecks, registerHealthWorkers } from "./lib/health";
 import { workerLogger } from "./lib/logger";
@@ -6,6 +7,13 @@ import { createAudioGenerationWorker } from "./workers/audio-generation.worker";
 import { createDigestPipelineWorker } from "./workers/digest-pipeline.worker";
 import { createEmailWorker } from "./workers/email.worker";
 import { createTelegramDeliveryWorker } from "./workers/telegram-delivery.worker";
+
+try {
+  parseEnv("worker");
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
 
 workerLogger.info("⚡ Starting First Cup Tech background workers on Bun...");
 
@@ -31,6 +39,12 @@ const HEALTH_PORT = Number(process.env.WORKER_HEALTH_PORT || 4001);
 
 const healthServer = Bun.serve({
   port: HEALTH_PORT,
+  // Bound explicitly to every interface: the container healthcheck runs inside
+  // the container's own network namespace, and an orchestrator probes it from
+  // outside. A loopback-only bind (`127.0.0.1`) would make `/ready` — the probe
+  // that reports a dead Redis — unreachable, which is the one failure this
+  // server exists to detect.
+  hostname: "0.0.0.0",
   fetch: async (req) => {
     const url = new URL(req.url);
 

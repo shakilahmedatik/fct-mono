@@ -1,5 +1,7 @@
 // Primitives & Form Controls
 
+// Theme
+export * from "./auth/session-gate";
 // Feedback & Overlays
 export * from "./components/alert";
 export * from "./components/badge";
@@ -21,11 +23,8 @@ export * from "./components/table";
 export * from "./components/tabs";
 export * from "./components/textarea";
 export * from "./components/tooltip";
-
 // Utilities
 export * from "./lib/utils";
-
-// Theme
 export * from "./theme/theme-provider";
 export * from "./theme/theme-script";
 export * from "./theme/theme-toggle";

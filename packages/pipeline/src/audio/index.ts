@@ -8,14 +8,10 @@ import type {
   AudioGenerationRequest,
   AudioGenerationResult,
   AudioProviderDefinition,
+  AudioProviderName,
 } from "../types";
 
 type KokoroVoice = NonNullable<GenerateOptions["voice"]>;
-
-declare global {
-  // eslint-disable-next-line vars-on-top, no-var
-  var __hf_fetch_patched: boolean | undefined;
-}
 
 // ---------------------------------------------------------------------------
 // Provider Definitions
@@ -381,6 +377,7 @@ async function generateWithElevenLabs(
           style: 0.3,
         },
       }),
+      signal: AbortSignal.timeout(60_000),
     },
   );
 
@@ -422,6 +419,7 @@ async function generateWithDeepgram(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ text: chunk }),
+      signal: AbortSignal.timeout(60_000),
     });
 
     if (!res.ok) {
@@ -463,6 +461,7 @@ async function generateWithOpenAI(request: AudioGenerationRequest): Promise<Audi
       response_format: request.format || "mp3",
       speed: request.speed || 1.0,
     }),
+    signal: AbortSignal.timeout(60_000),
   });
 
   if (!res.ok) {
@@ -492,33 +491,7 @@ async function generateWithKokoro(request: AudioGenerationRequest): Promise<Audi
   if (!kokoroTtsInstance) {
     console.log("Loading Kokoro TTS model (this might take a moment on first run)...");
 
-    // Monkey-patch global fetch to intercept Hugging Face requests and route through mirror.
-    // This is required because kokoro-js hardcodes 'huggingface.co' for downloading voice profiles,
-    // and the user's network blocks Hugging Face.
-    if (!globalThis.__hf_fetch_patched) {
-      const originalFetch = globalThis.fetch;
-      const patchedFetch: typeof globalThis.fetch = Object.assign(
-        async (input: string | URL | Request, init?: RequestInit) => {
-          let urlStr = "";
-          if (typeof input === "string") urlStr = input;
-          else if (input instanceof URL) urlStr = input.href;
-          else if (input instanceof Request) urlStr = input.url;
-
-          if (urlStr.includes("huggingface.co")) {
-            const newUrl = urlStr.replace("huggingface.co", "hf-mirror.com");
-            if (input instanceof Request) {
-              input = new Request(newUrl, input);
-            } else {
-              input = newUrl;
-            }
-          }
-          return originalFetch(input, init);
-        },
-        originalFetch,
-      );
-      globalThis.fetch = patchedFetch;
-      globalThis.__hf_fetch_patched = true;
-    }
+    // Configure Transformers.js environment
 
     // Configure Transformers.js environment and HF mirror
     try {
@@ -597,9 +570,12 @@ async function generateWithGoogle(request: AudioGenerationRequest): Promise<Audi
   const apiKey = process.env.GOOGLE_TTS_API_KEY;
   if (!apiKey) throw new Error("GOOGLE_TTS_API_KEY not configured");
 
-  const res = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${apiKey}`, {
+  const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
     body: JSON.stringify({
       input: { text: request.script },
       voice: {
@@ -611,6 +587,7 @@ async function generateWithGoogle(request: AudioGenerationRequest): Promise<Audi
         speakingRate: request.speed || 1.0,
       },
     }),
+    signal: AbortSignal.timeout(60_000),
   });
 
   if (!res.ok) {
@@ -651,6 +628,7 @@ async function generateWithPlayHT(request: AudioGenerationRequest): Promise<Audi
       speed: request.speed || 1.0,
       quality: "high",
     }),
+    signal: AbortSignal.timeout(60_000),
   });
 
   if (!res.ok) {
@@ -690,11 +668,50 @@ const PROVIDER_HANDLERS: Record<
 export async function generateAudio(
   request: AudioGenerationRequest,
 ): Promise<AudioGenerationResult> {
-  const handler = PROVIDER_HANDLERS[request.provider];
-  if (!handler) {
+  const initialHandler = PROVIDER_HANDLERS[request.provider];
+  if (!initialHandler) {
     throw new Error(`Unknown audio provider: ${request.provider}`);
   }
-  return handler(request);
+
+  const configuredProviders = AUDIO_PROVIDERS.filter(
+    (p) => p.enabled && isProviderConfigured(p.id),
+  ).map((p) => p.id);
+
+  // Preferred provider first, followed by remaining configured providers in order
+  const providersToTry: AudioProviderName[] = [
+    request.provider,
+    ...configuredProviders.filter((id) => id !== request.provider),
+  ];
+
+  let lastError: unknown;
+
+  for (const providerId of providersToTry) {
+    const currentHandler = PROVIDER_HANDLERS[providerId];
+    if (!currentHandler) continue;
+
+    const providerDef = getProviderDefinition(providerId);
+    const voiceId =
+      providerId === request.provider
+        ? request.voiceId
+        : providerDef?.defaultVoice || request.voiceId;
+
+    try {
+      return await currentHandler({
+        ...request,
+        provider: providerId,
+        voiceId,
+      });
+    } catch (err) {
+      lastError = err;
+      console.warn(
+        `Audio generation failed with provider "${providerId}": ${err instanceof Error ? err.message : String(err)}. Attempting failover...`,
+      );
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(`Audio generation failed across all providers: ${String(lastError)}`);
 }
 
 export function getProviderDefinition(providerId: string): AudioProviderDefinition | undefined {

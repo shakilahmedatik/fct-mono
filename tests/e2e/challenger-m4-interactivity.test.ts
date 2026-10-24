@@ -139,12 +139,12 @@ mock.module("@repo/api-client", () => ({
 }));
 
 // Import console pages and components
-const DashboardPage = (await import("../../apps/console/src/app/dashboard/page")).default;
+const DashboardPage = (await import("../../apps/console/src/app/(app)/dashboard/page")).default;
 const { AudioDigestPlayer } = await import(
-  "../../apps/console/src/app/dashboard/components/audio-digest-player"
+  "../../apps/console/src/app/(app)/dashboard/components/audio-digest-player"
 );
-const PreferencesPage = (await import("../../apps/console/src/app/preferences/page")).default;
-const BillingPage = (await import("../../apps/console/src/app/billing/page")).default;
+const PreferencesPage = (await import("../../apps/console/src/app/(app)/preferences/page")).default;
+const BillingPage = (await import("../../apps/console/src/app/(app)/billing/page")).default;
 
 import { ThemeProvider } from "../../packages/ui/src";
 
@@ -578,7 +578,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
     test("2.6 Master audio switch conditionally unmounts voice persona and playback velocity selectors", () => {
       const preferencesSrc = fs.readFileSync(
-        path.join(APPS_PATH, "console/src/app/preferences/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/preferences/page.tsx"),
         "utf8",
       );
 
@@ -669,7 +669,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
       // The subscription is fetched from the real endpoint.
       const billingSrc = fs.readFileSync(
-        path.join(APPS_PATH, "console/src/app/billing/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/billing/page.tsx"),
         "utf8",
       );
       expect(billingSrc.includes("client.billing.subscription.$get()")).toBeTrue();
@@ -704,7 +704,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
     test("3.2 Plan upgrade modal: verifies Dialog structure, upgrade tier cards, and close action", () => {
       const billingSrc = fs.readFileSync(
-        path.join(APPS_PATH, "console/src/app/billing/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/billing/page.tsx"),
         "utf8",
       );
 
@@ -957,11 +957,11 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
       // Verify EmptyState condition in the intelligence feed source
       const feedSrc = fs.readFileSync(
-        path.join(APPS_PATH, "console/src/app/dashboard/components/intelligence-feed.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/dashboard/components/intelligence-feed.tsx"),
         "utf8",
       );
       const dashboardSrc = fs.readFileSync(
-        path.join(APPS_PATH, "console/src/app/dashboard/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/dashboard/page.tsx"),
         "utf8",
       );
 
@@ -1030,7 +1030,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
       // Verify EmptyState condition for saved
       const feedSrc = fs.readFileSync(
-        path.join(APPS_PATH, "console/src/app/dashboard/components/intelligence-feed.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/dashboard/components/intelligence-feed.tsx"),
         "utf8",
       );
       expect(feedSrc.includes('title="No saved stories yet"')).toBeTrue();

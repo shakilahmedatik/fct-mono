@@ -1,3 +1,4 @@
+import { logger } from "../stages/logger";
 import type { RawSignal } from "../types";
 
 interface HNItem {
@@ -24,6 +25,10 @@ export async function fetchHackerNewsSignals(
     });
 
     if (!res.ok) {
+      logger.warn(
+        { status: res.status, endpoint: `${HN_BASE}/${endpoint}.json` },
+        "HackerNews endpoint request failed",
+      );
       return [];
     }
 
@@ -61,7 +66,11 @@ export async function fetchHackerNewsSignals(
 
     const results = await Promise.all(itemPromises);
     return results.filter((item): item is RawSignal => item !== null);
-  } catch {
+  } catch (err) {
+    logger.warn(
+      { err: err instanceof Error ? err.message : String(err), endpoint },
+      "HackerNews signals fetch failed",
+    );
     return [];
   }
 }

@@ -10,8 +10,10 @@ export const Sidebar = React.forwardRef<HTMLElement, SidebarProps>(
     <aside
       ref={ref}
       aria-label="Sidebar navigation"
+      // `min-w-0` lets the flex child shrink below its intrinsic content width
+      // instead of forcing the whole page to scroll horizontally.
       className={cn(
-        "flex flex-col border-r border-border bg-card text-card-foreground transition-all duration-200",
+        "flex min-w-0 flex-col overflow-hidden border-r border-border bg-card text-card-foreground transition-all duration-200",
         collapsed ? "w-16" : "w-64",
         className,
       )}
@@ -88,11 +90,20 @@ export const SidebarItem = React.forwardRef<HTMLAnchorElement, SidebarItemProps>
 );
 SidebarItem.displayName = "SidebarItem";
 
+/**
+ * Footer region of a sidebar.
+ *
+ * Defaults to a **column** layout. A row layout here is what pushed the theme
+ * picker outside the panel: the footer's content is a vertical stack, and
+ * `items-center` on a row would lay those rows out sideways. `min-w-0` is
+ * required so long, unbreakable children (the segmented theme control, a long
+ * email address) can shrink instead of forcing the aside wider than `w-64`.
+ */
 export const SidebarFooter = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
-      className={cn("border-t border-border p-4 flex items-center gap-3", className)}
+      className={cn("flex min-w-0 flex-col gap-3 border-t border-border p-4", className)}
       {...props}
     />
   ),

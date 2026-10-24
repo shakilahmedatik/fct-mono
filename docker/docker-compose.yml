@@ -43,7 +43,8 @@ services:
 
   # ─── RustFS (S3-compatible object storage) ────────────────────────────────────
   rustfs:
-    image: rustfs/rustfs:latest
+    # Pinned in step with docker-compose.prod.yml.
+    image: rustfs/rustfs:1.0.3
     container_name: firstcup-rustfs
     restart: unless-stopped
     environment:
@@ -62,18 +63,28 @@ services:
       start_period: 15s
 
   # ─── RustFS bucket initializer (runs once, then exits) ───────────────────────
+  # The bucket is PRIVATE. Audio is handed to recipients through presigned URLs
+  # (apps/worker/src/audio/storage/presign.ts), so no public grant is needed —
+  # granting one would publish every briefing at a guessable key forever.
   rustfs-init:
-    image: rustfs/mc:latest
+    image: amazon/aws-cli:2.38.4
     container_name: firstcup-rustfs-init
     depends_on:
       rustfs:
         condition: service_healthy
     restart: on-failure
+    environment:
+      AWS_ACCESS_KEY_ID: rustfsadmin
+      AWS_SECRET_ACCESS_KEY: rustfspassword
+      AWS_DEFAULT_REGION: us-east-1
     entrypoint: >
       /bin/sh -c "
-        mc alias set local http://rustfs:9000 rustfsadmin rustfspassword &&
-        mc mb --ignore-existing local/first-cup-tech-audio &&
-        echo 'Bucket first-cup-tech-audio is ready.'
+        set -e;
+        aws --endpoint-url http://rustfs:9000 s3 mb s3://first-cup-tech-audio --no-cli-pager > /dev/null 2>&1 || true;
+        aws --endpoint-url http://rustfs:9000 s3api put-bucket-policy --no-cli-pager \
+          --bucket first-cup-tech-audio \
+          --policy '{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"DenyInsecureTransport\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:*\",\"Resource\":[\"arn:aws:s3:::first-cup-tech-audio\",\"arn:aws:s3:::first-cup-tech-audio/*\"],\"Condition\":{\"Bool\":{\"aws:SecureTransport\":\"false\"}}}]}';
+        echo 'Bucket first-cup-tech-audio is ready (private).';
       "
 
 volumes:

@@ -13,12 +13,7 @@ export const userService = {
     data: Partial<
       Pick<
         typeof schema.users.$inferInsert,
-        | "name"
-        | "persona"
-        | "telegramChatId"
-        | "telegramUsername"
-        | "phoneNumber"
-        | "preferredDeliveryChannel"
+        "name" | "persona" | "telegramUsername" | "phoneNumber" | "preferredDeliveryChannel"
       >
     >,
   ) {

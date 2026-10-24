@@ -1,4 +1,4 @@
-export type AudioProviderName = "elevenlabs" | "deepgram" | "kokoro" | "sample";
+export type AudioProviderName = "elevenlabs" | "deepgram" | "kokoro";
 export type AudioFormat = "mp3" | "wav";
 
 export interface AudioSynthesisResult {

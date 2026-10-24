@@ -101,22 +101,24 @@ async function seed() {
 
   // 1. Clean existing records in reverse dependency order
   logger.info("🧹 Clearing old data...");
-  await db.delete(schema.itemInteractions);
-  await db.delete(schema.feedback);
-  await db.delete(schema.audioBriefs);
-  await db.delete(schema.digestItems);
-  await db.delete(schema.digests);
-  await db.delete(schema.storyMemberships);
-  await db.delete(schema.stories);
-  await db.delete(schema.userPreferences);
-  await db.delete(schema.sessions);
-  await db.delete(schema.accounts);
-  await db.delete(schema.verifications);
-  await db.delete(schema.users);
-  await db.delete(schema.blogPosts);
-  await db.delete(schema.newsletterSubscribers);
-  await db.delete(schema.contactMessages);
-  await db.delete(schema.systemSettings);
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.itemInteractions);
+    await tx.delete(schema.feedback);
+    await tx.delete(schema.audioBriefs);
+    await tx.delete(schema.digestItems);
+    await tx.delete(schema.digests);
+    await tx.delete(schema.storyMemberships);
+    await tx.delete(schema.stories);
+    await tx.delete(schema.userPreferences);
+    await tx.delete(schema.sessions);
+    await tx.delete(schema.accounts);
+    await tx.delete(schema.verifications);
+    await tx.delete(schema.users);
+    await tx.delete(schema.blogPosts);
+    await tx.delete(schema.newsletterSubscribers);
+    await tx.delete(schema.contactMessages);
+    await tx.delete(schema.systemSettings);
+  });
 
   // 2. Seed Users
   // NOTE: the ids below are public knowledge (they live in this repository).

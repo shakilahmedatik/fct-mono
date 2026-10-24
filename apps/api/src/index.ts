@@ -1,10 +1,38 @@
 import { closeDb } from "@repo/db";
+import { parseEnv } from "@repo/shared-types/env";
 import { app } from "./app";
 import { closeQueues } from "./lib/queue-client";
 import { closeRedis } from "./lib/redis";
 import { logger } from "./middleware/logger";
 
-const port = Number(process.env.PORT) || 4000;
+/**
+ * Validate the environment before anything else runs.
+ *
+ * `DATABASE_URL`, `BETTER_AUTH_SECRET` and friends were only ever read deep
+ * inside request handling, so a misconfigured deployment booted "successfully"
+ * and then failed on its first request — or, worse, booted and served traffic
+ * with an unusable auth secret. Validating here fails fast, at boot, with a
+ * message that names the offending variable.
+ *
+ * The thrown error is caught only to log it in full and exit non-zero: a bad
+ * environment must stop the process, never fall through to serving traffic.
+ */
+try {
+  parseEnv("api");
+} catch (error) {
+  // `console.error` rather than `logger`: the pino logger reads configuration
+  // that may itself be the thing that failed validation.
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
+
+/**
+ * `.env.example` and `turbo.json` declare `API_PORT`, while
+ * `docker-compose.prod.yml` and `Bun.serve`'s convention use `PORT`. Accept
+ * either so the documented and the deployed variable both work; the documented
+ * name wins when both are set.
+ */
+const port = Number(process.env.API_PORT || process.env.PORT) || 4000;
 
 logger.info(`🚀 First Cup Tech API server listening on http://localhost:${port}`);
 

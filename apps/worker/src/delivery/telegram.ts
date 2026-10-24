@@ -138,8 +138,22 @@ function isLocalOrPrivateUrl(urlStr: string): boolean {
  * in an environment variable into a delivery system that reported 100% success
  * without sending anything.
  */
+/**
+ * Whether mock mode was *explicitly requested*.
+ *
+ * `DELIVERY_MOCK` is checked on its own, never through `isConfigured`: a
+ * developer (or a CI job) that sets `DELIVERY_MOCK=true` while a real
+ * `TELEGRAM_BOT_TOKEN` happens to be in the environment must still get a mock
+ * delivery. Keying the mock path off the token's presence is exactly how a
+ * "harmless" mock run messages real subscribers.
+ */
+function isTruthyEnv(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
+}
+
 function isMockMode(): boolean {
-  return process.env.DELIVERY_MOCK === "true";
+  return isTruthyEnv(process.env.DELIVERY_MOCK);
 }
 
 function assertTelegramConfigured(): void {
@@ -346,7 +360,8 @@ export class TelegramDeliveryAdapter implements DeliveryChannelAdapter {
 
     const token = process.env.TELEGRAM_BOT_TOKEN;
 
-    if (!this.isConfigured || !token) {
+    // Mock mode wins over a configured token.
+    if (isMockMode() || !this.isConfigured || !token) {
       workerLogger.info(
         { recipientId: payload.recipientId, itemsCount: payload.items.length },
         "[telegram:mock] Sending mock text briefing to Telegram",
@@ -436,7 +451,8 @@ export class TelegramDeliveryAdapter implements DeliveryChannelAdapter {
     const audioUrl = payload.audioUrl;
     const token = process.env.TELEGRAM_BOT_TOKEN;
 
-    if (!this.isConfigured || !token) {
+    // Mock mode wins over a configured token.
+    if (isMockMode() || !this.isConfigured || !token) {
       workerLogger.info(
         { recipientId: payload.recipientId, audioUrl },
         "[telegram:mock] Sending mock audio briefing to Telegram",

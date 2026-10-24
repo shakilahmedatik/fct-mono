@@ -14,6 +14,7 @@ jobs:
   quality-gate:
     name: Lint, Typecheck, Test & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     # The test suite previously ran with no database and no Redis available,
     # so no integration test could possibly pass — the service URLs were
@@ -113,6 +114,7 @@ jobs:
   container-smoke-test:
     name: Container Image Smoke Test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     # The smoke test needs the real dependencies: the API's readiness probe
     # only reports "ready" when it can actually reach Postgres and Redis, and

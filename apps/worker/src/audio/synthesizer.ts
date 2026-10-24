@@ -3,16 +3,30 @@ import { eq } from "drizzle-orm";
 import { workerLogger } from "../lib/logger";
 import { DeepgramProvider } from "./providers/deepgram";
 import { ElevenLabsProvider } from "./providers/elevenlabs";
-import { LocalKokoroProvider } from "./providers/kokoro";
 import { uploadAudioBuffer } from "./storage/s3";
 import type { AudioProvider, AudioSynthesisResult } from "./types";
+import { assertPlausibleSpeech, estimateScriptDurationSec } from "./validate";
 
-const providers: AudioProvider[] = [
-  new ElevenLabsProvider(),
-  new DeepgramProvider(),
-  new LocalKokoroProvider(),
-];
+/**
+ * The failover cascade.
+ *
+ * Every provider is a *paid* narration service that returns real speech, and
+ * every one of them is skipped when it is not configured. There is deliberately
+ * no always-available local fallback: a provider that cannot be verified is not
+ * allowed to stand in for one that can, because the difference between "no
+ * audio" and "an audio file that is not speech" is the difference between an
+ * honest text digest and a briefing that lies about its own length.
+ */
+const providers: AudioProvider[] = [new ElevenLabsProvider(), new DeepgramProvider()];
 
+/**
+ * Synthesize, store and persist the audio brief for one digest.
+ *
+ * The returned `durationSec` is the measured duration estimate for the whole
+ * script. A result that does not contain plausible narration is rejected here —
+ * before anything is written to the database — so `audio_brief.status = 'ready'`
+ * can only ever mean "this digest has real audio".
+ */
 export async function synthesizeAudioWithFailover(
   script: string,
   digestId: string,
@@ -35,7 +49,9 @@ export async function synthesizeAudioWithFailover(
 
     try {
       workerLogger.info({ provider: provider.name, digestId }, "Attempting audio synthesis...");
-      synthesisResult = await provider.synthesize(script, digestId);
+      const result = await provider.synthesize(script, digestId);
+      assertPlausibleSpeech(result, script);
+      synthesisResult = result;
       workerLogger.info({ provider: provider.name, digestId }, "Audio synthesis succeeded.");
       break;
     } catch (err: unknown) {
@@ -50,7 +66,11 @@ export async function synthesizeAudioWithFailover(
 
   if (!synthesisResult) {
     throw new Error(
-      `All audio providers in failover cascade failed: ${attempts.map((a) => `${a.provider}: ${a.error}`).join("; ")}`,
+      `No audio provider produced a usable narration for digest ${digestId}. ` +
+        (attempts.length > 0
+          ? `Attempts: ${attempts.map((a) => `${a.provider}: ${a.error}`).join("; ")}. `
+          : "No provider is configured — set ELEVENLABS_API_KEY or DEEPGRAM_API_KEY. ") +
+        "The digest is delivered as text only.",
     );
   }
 
@@ -60,6 +80,10 @@ export async function synthesizeAudioWithFailover(
     synthesisResult.buffer,
     synthesisResult.format,
   );
+
+  // The persisted duration is the estimate for the whole script, and it is
+  // validated against the audio that was actually produced above.
+  const durationSec = estimateScriptDurationSec(script);
 
   // Upsert or update audioBrief in PostgreSQL
   const existingBrief = await db.query.audioBriefs.findFirst({
@@ -72,7 +96,7 @@ export async function synthesizeAudioWithFailover(
       .set({
         status: "ready",
         audioUrl: storageResult.audioUrl,
-        durationSec: synthesisResult.durationSec,
+        durationSec,
         provider: synthesisResult.provider,
         updatedAt: new Date(),
       })
@@ -84,7 +108,7 @@ export async function synthesizeAudioWithFailover(
       status: "ready",
       script,
       audioUrl: storageResult.audioUrl,
-      durationSec: synthesisResult.durationSec,
+      durationSec,
       provider: synthesisResult.provider,
       // The delivery channel is decided when the briefing is delivered.
       deliveryChannel: null,
@@ -112,7 +136,7 @@ export async function synthesizeAudioWithFailover(
       digestId,
       provider: synthesisResult.provider,
       audioUrl: storageResult.audioUrl,
-      durationSec: synthesisResult.durationSec,
+      durationSec,
       tier: storageResult.storageTier,
     },
     "Audio brief synthesized and stored successfully.",
@@ -121,6 +145,6 @@ export async function synthesizeAudioWithFailover(
   return {
     audioUrl: storageResult.audioUrl,
     provider: synthesisResult.provider,
-    durationSec: synthesisResult.durationSec,
+    durationSec,
   };
 }

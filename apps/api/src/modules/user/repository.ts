@@ -9,11 +9,17 @@ import { eq } from "drizzle-orm";
  * `plan` or `banned` columns. The zod schema is strict, but an explicit
  * allowlist here means the repository — not the validator — is the last line
  * of defence.
+ *
+ * `telegramChatId` is deliberately absent. It is the *destination* for a user's
+ * private digests, so letting a profile edit set it is account takeover for
+ * anyone who can guess an id: the digest delivery job would send that user's
+ * content to a chat the caller controls. The only supported way to set it is the
+ * signed `/start <token>` binding flow in `modules/delivery/service.ts`. The
+ * column is also not unique, so two accounts could claim the same chat.
  */
 const PROFILE_UPDATABLE_COLUMNS = [
   "name",
   "persona",
-  "telegramChatId",
   "telegramUsername",
   "phoneNumber",
   "preferredDeliveryChannel",

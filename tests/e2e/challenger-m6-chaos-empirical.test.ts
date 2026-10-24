@@ -238,8 +238,8 @@ describe("Milestone 6 Empirical Challenge: Monorepo Chaos & Integration", () => 
       try {
         const fn = new Function("window", "document", "localStorage", rawJs);
         fn(dom.window, dom.document, dom.localStorage);
-      } catch (e: any) {
-        execError = e;
+      } catch (e: unknown) {
+        execError = e instanceof Error ? e : new Error(String(e));
       }
 
       expect(execError).toBeNull();
@@ -453,17 +453,18 @@ describe("Milestone 6 Empirical Challenge: Monorepo Chaos & Integration", () => 
   describe("Area 4: Edge Cases & Pure SSR Execution", () => {
     test("4.1 Pure SSR render of shared UI primitives without window/localStorage throws zero ReferenceErrors", () => {
       // Simulate pure server environment
-      const origWindow = (globalThis as any).window;
-      const origDoc = (globalThis as any).document;
-      const origStorage = (globalThis as any).localStorage;
+      const globalRecord = globalThis as Record<string, unknown>;
+      const origWindow = globalRecord.window;
+      const origDoc = globalRecord.document;
+      const origStorage = globalRecord.localStorage;
 
-      delete (globalThis as any).window;
-      delete (globalThis as any).document;
-      delete (globalThis as any).localStorage;
+      delete globalRecord.window;
+      delete globalRecord.document;
+      delete globalRecord.localStorage;
 
       try {
-        expect(typeof (globalThis as any).window).toBe("undefined");
-        expect(typeof (globalThis as any).localStorage).toBe("undefined");
+        expect(typeof globalRecord.window).toBe("undefined");
+        expect(typeof globalRecord.localStorage).toBe("undefined");
 
         // Render comprehensive component tree
         const markup = renderToStaticMarkup(
@@ -494,14 +495,14 @@ describe("Milestone 6 Empirical Challenge: Monorepo Chaos & Integration", () => 
         expect(markup).toContain("Action");
         expect(markup).toContain("Live");
       } finally {
-        if (origWindow) (globalThis as any).window = origWindow;
-        if (origDoc) (globalThis as any).document = origDoc;
-        if (origStorage) (globalThis as any).localStorage = origStorage;
+        if (origWindow) globalRecord.window = origWindow;
+        if (origDoc) globalRecord.document = origDoc;
+        if (origStorage) globalRecord.localStorage = origStorage;
       }
     });
 
-    test("4.2 Zero synchronous window.prompt and window.alert calls in apps/admin/src/app/playground", () => {
-      const playgroundDir = path.join(APPS_PATH, "admin/src/app/playground");
+    test("4.2 Zero synchronous window.prompt and window.alert calls in apps/admin/src/app/(app)/playground", () => {
+      const playgroundDir = path.join(APPS_PATH, "admin/src/app/(app)/playground");
       expect(fs.existsSync(playgroundDir)).toBeTrue();
 
       const files = fs.readdirSync(playgroundDir);

@@ -4,8 +4,16 @@ import { Hono } from "hono";
 import { buildTelegramDeepLink, createTelegramLinkToken } from "../../lib/telegram";
 import { authGuard } from "../../middleware/auth-guard";
 import type { AppBindings } from "../../types";
+import { findServerOnlyProfileFields, SERVER_ONLY_FIELD_ERROR } from "./profile-fields";
 import { userService } from "./service";
 
+/**
+ * Fields a profile update must never accept, whatever the shared schema says.
+ *
+ * The shared `updateProfileSchema` lives outside this app, so it is not trusted
+ * here: this check runs against the raw parsed body as well as the validated
+ * one, and rejects the field even if the schema is later relaxed or removed.
+ */
 export const userRouter = new Hono<AppBindings>()
   .use("*", authGuard)
   .get("/me", async (c) => {
@@ -16,6 +24,24 @@ export const userRouter = new Hono<AppBindings>()
   .patch("/profile", zValidator("json", updateProfileSchema), async (c) => {
     const user = c.get("user");
     const data = c.req.valid("json");
+
+    // Belt and braces: the validated payload AND the raw body. Either one
+    // carrying a server-only field is a hard rejection, so no code path can
+    // smuggle the column through even if the shared validator stops listing it.
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      // The body was already consumed by the validator; the validated payload
+      // below is then the only view available.
+      raw = undefined;
+    }
+
+    const rejected = findServerOnlyProfileFields(data, raw);
+    if (rejected.length > 0) {
+      return c.json({ error: SERVER_ONLY_FIELD_ERROR, field: rejected[0] }, 400);
+    }
+
     const updated = await userService.updateProfile(user.id, data);
     return c.json({ user: updated });
   })

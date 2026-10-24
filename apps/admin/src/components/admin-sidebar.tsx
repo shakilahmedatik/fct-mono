@@ -83,30 +83,36 @@ export function AdminSidebar() {
   );
 
   const FooterContent = (
-    <div className="space-y-4 w-full">
-      <div className="flex items-center justify-between text-xs">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-muted-foreground font-medium">API Node: Online</span>
+    <div className="min-w-0 space-y-4">
+      <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="truncate text-muted-foreground font-medium">API Node: Online</span>
         </div>
-        <Badge variant="outline">Bun 1.3</Badge>
+        <Badge variant="outline" className="shrink-0">
+          Bun 1.3
+        </Badge>
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <div className="h-6 w-6 shrink-0 rounded-full bg-accent/20 text-accent flex items-center justify-center font-bold text-[10px] border border-accent/30">
             {initialsFor(profile?.name)}
           </div>
-          <div className="min-w-0">
-            <div className="font-semibold text-foreground truncate">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold text-foreground">
               {profile?.name ?? (isLoading ? "Loading…" : "Signed out")}
             </div>
-            <div className="text-muted-foreground truncate">
+            <div className="truncate text-muted-foreground">
               {profile?.role ? `Role: ${profile.role}` : "Administrator"}
             </div>
           </div>
         </div>
-        <Badge variant="outline">{profile?.email ?? "—"}</Badge>
+        {/* An email address is one long unbreakable token; without `truncate` it
+            forces the sidebar wider than `w-64`. */}
+        <Badge variant="outline" className="min-w-0 shrink truncate">
+          {profile?.email ?? "—"}
+        </Badge>
       </div>
 
       {profileError && (
@@ -115,29 +121,29 @@ export function AdminSidebar() {
         </p>
       )}
 
-      <div className="pt-2 border-t border-border flex items-center justify-between">
+      <div className="flex min-w-0 flex-col gap-2 border-t border-border pt-3">
         <span className="text-xs text-muted-foreground font-medium">Theme</span>
-        <ThemeToggle variant="segmented" />
+        <ThemeToggle variant="segmented" className="w-full" />
       </div>
 
-      <div className="flex items-center justify-between pt-1 text-xs">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1 text-xs">
         <a
           href={appUrl("/")}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors"
+          className="flex min-w-0 items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors"
         >
-          <span>User Console</span>
-          <ExternalLink className="h-3 w-3" />
+          <span className="truncate">User Console</span>
+          <ExternalLink className="h-3 w-3 shrink-0" />
         </a>
         <a
           href={webUrl("/")}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors"
+          className="flex min-w-0 items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors"
         >
-          <span>Marketing</span>
-          <ExternalLink className="h-3 w-3" />
+          <span className="truncate">Marketing</span>
+          <ExternalLink className="h-3 w-3 shrink-0" />
         </a>
       </div>
     </div>
@@ -255,7 +261,7 @@ export function AdminSidebar() {
           </SidebarNav>
         </SidebarContent>
 
-        <SidebarFooter className="p-6">{FooterContent}</SidebarFooter>
+        <SidebarFooter className="p-4">{FooterContent}</SidebarFooter>
       </Sidebar>
     </>
   );

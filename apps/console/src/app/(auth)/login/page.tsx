@@ -1,6 +1,7 @@
 "use client";
 
 import { authClient } from "@repo/api-client";
+import { fetchSessionUser } from "@repo/api-client/session-user";
 import {
   Alert,
   AlertDescription,
@@ -28,6 +29,37 @@ export default function LoginPage() {
   const [password, setPassword] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  /**
+   * Read the redirect target from the URL directly.
+   *
+   * `useSearchParams()` would force a Suspense boundary on this statically
+   * prerendered route. Only same-origin, single-slash paths are honoured so a
+   * crafted `?callbackUrl=https://evil.example` cannot turn the sign-up form
+   * into an open redirect.
+   */
+  const safeCallbackUrl = React.useCallback((): string => {
+    const raw = new URLSearchParams(window.location.search).get("callbackUrl");
+    if (!raw) return "/dashboard";
+    if (!raw.startsWith("/") || raw.startsWith("//")) return "/dashboard";
+    return raw;
+  }, []);
+
+  // Someone who already has a valid session has no business on this page. The
+  // session cookie is host-only to the API origin, so the server-side guard
+  // cannot make that determination on its own.
+  React.useEffect(() => {
+    let cancelled = false;
+
+    fetchSessionUser().then((user) => {
+      if (cancelled || !user) return;
+      router.replace(safeCallbackUrl());
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router, safeCallbackUrl]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,7 +90,7 @@ export default function LoginPage() {
         }
       }
 
-      router.push("/dashboard");
+      router.push(safeCallbackUrl());
     } catch {
       setErrorMsg("An unexpected connection error occurred.");
     } finally {

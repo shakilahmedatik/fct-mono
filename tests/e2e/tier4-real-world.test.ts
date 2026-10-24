@@ -122,14 +122,14 @@ describe("Tier 4: Real-World Scenarios", () => {
     expect(loginInspector.contains("Sign In to Console")).toBeTrue();
 
     // Step 2: Authenticated subscriber navigates to dashboard
-    const dashboardPath = path.join(APPS_PATH, "console/src/app/dashboard/page.tsx");
+    const dashboardPath = path.join(APPS_PATH, "console/src/app/(app)/dashboard/page.tsx");
     expect(fs.existsSync(dashboardPath)).toBeTrue();
     const dashboardContent = fs.readFileSync(dashboardPath, "utf8");
     expect(dashboardContent.length).toBeGreaterThan(100);
 
     // Step 3: Subscriber checks preferences and billing routes
-    const preferencesPath = path.join(APPS_PATH, "console/src/app/preferences/page.tsx");
-    const billingPath = path.join(APPS_PATH, "console/src/app/billing/page.tsx");
+    const preferencesPath = path.join(APPS_PATH, "console/src/app/(app)/preferences/page.tsx");
+    const billingPath = path.join(APPS_PATH, "console/src/app/(app)/billing/page.tsx");
     expect(fs.existsSync(preferencesPath)).toBeTrue();
     expect(fs.existsSync(billingPath)).toBeTrue();
   });
@@ -139,7 +139,7 @@ describe("Tier 4: Real-World Scenarios", () => {
   // =========================================================================
   test("4.3 Admin reviews platform KPI health metrics, inspects user directory, and curation queue", () => {
     // Step 1: Admin dashboard route check
-    const adminDashPath = path.join(APPS_PATH, "admin/src/app/dashboard/page.tsx");
+    const adminDashPath = path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx");
     expect(fs.existsSync(adminDashPath)).toBeTrue();
     const adminDashContent = fs.readFileSync(adminDashPath, "utf8");
     expect(adminDashContent.length).toBeGreaterThan(100);
@@ -176,13 +176,13 @@ describe("Tier 4: Real-World Scenarios", () => {
     expect(kpiTileInspector.contains("+12.4%")).toBeTrue();
 
     // Step 3: Admin user directory table inspection
-    const usersPath = path.join(APPS_PATH, "admin/src/app/users/page.tsx");
+    const usersPath = path.join(APPS_PATH, "admin/src/app/(app)/users/page.tsx");
     expect(fs.existsSync(usersPath)).toBeTrue();
     const usersContent = fs.readFileSync(usersPath, "utf8");
     expect(usersContent.length).toBeGreaterThan(100);
 
     // Step 4: Admin digest curation queue inspection
-    const digestsPath = path.join(APPS_PATH, "admin/src/app/digests/page.tsx");
+    const digestsPath = path.join(APPS_PATH, "admin/src/app/(app)/digests/page.tsx");
     expect(fs.existsSync(digestsPath)).toBeTrue();
     const digestsContent = fs.readFileSync(digestsPath, "utf8");
     expect(digestsContent.length).toBeGreaterThan(100);
@@ -192,7 +192,7 @@ describe("Tier 4: Real-World Scenarios", () => {
   // Scenario 4: Admin AI Playground Safety & Non-Crashing Inspection (F34)
   // =========================================================================
   test("4.4 Admin AI Playground loads safely in automated test runtime and verifies F34 migration requirements", () => {
-    const playgroundPath = path.join(APPS_PATH, "admin/src/app/playground/page.tsx");
+    const playgroundPath = path.join(APPS_PATH, "admin/src/app/(app)/playground/page.tsx");
     expect(fs.existsSync(playgroundPath)).toBeTrue();
     const playgroundContent = fs.readFileSync(playgroundPath, "utf8");
 
@@ -205,7 +205,7 @@ describe("Tier 4: Real-World Scenarios", () => {
     // SourcesPanel in playground historically used window.prompt and window.alert
     const sourcesPanelPath = path.join(
       APPS_PATH,
-      "admin/src/app/playground/components/SourcesPanel.tsx",
+      "admin/src/app/(app)/playground/components/SourcesPanel.tsx",
     );
     expect(fs.existsSync(sourcesPanelPath)).toBeTrue();
     const sourcesPanelContent = fs.readFileSync(sourcesPanelPath, "utf8");
@@ -218,12 +218,12 @@ describe("Tier 4: Real-World Scenarios", () => {
     let promptCallCount = 0;
     let _alertCallCount = 0;
 
-    dom.window.prompt = (_msg: string) => {
+    dom.window.prompt = (_msg?: string) => {
       promptCallCount++;
       return "https://example.com/rss.xml";
     };
 
-    dom.window.alert = (_msg: string) => {
+    dom.window.alert = (_msg?: string) => {
       _alertCallCount++;
     };
 
@@ -231,7 +231,7 @@ describe("Tier 4: Real-World Scenarios", () => {
     expect(typeof dom.window.alert).toBe("function");
 
     // When prompt is invoked, it returns mock RSS feed without blocking
-    const testResult = dom.window.prompt("Enter RSS Feed URL");
+    const testResult = dom.window.prompt?.("Enter RSS Feed URL");
     expect(testResult).toBe("https://example.com/rss.xml");
     expect(promptCallCount).toBe(1);
 

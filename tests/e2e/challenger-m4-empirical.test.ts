@@ -115,9 +115,9 @@ mock.module("@repo/api-client", () => ({
 const { ConsoleShell } = await import("../../apps/console/src/components/console-shell");
 const { ConsoleSidebar } = await import("../../apps/console/src/components/console-sidebar");
 const LoginPage = (await import("../../apps/console/src/app/(auth)/login/page")).default;
-const DashboardPage = (await import("../../apps/console/src/app/dashboard/page")).default;
-const PreferencesPage = (await import("../../apps/console/src/app/preferences/page")).default;
-const BillingPage = (await import("../../apps/console/src/app/billing/page")).default;
+const DashboardPage = (await import("../../apps/console/src/app/(app)/dashboard/page")).default;
+const PreferencesPage = (await import("../../apps/console/src/app/(app)/preferences/page")).default;
+const BillingPage = (await import("../../apps/console/src/app/(app)/billing/page")).default;
 
 import { ThemeProvider } from "../../packages/ui/src";
 
@@ -138,61 +138,62 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
   // Area 1: Route Isolation Empirical Verification
   // =========================================================================
   describe("Area 1: Route Isolation Verification", () => {
-    test("1.1 Rendering /login under ConsoleShell strictly omits SidebarNav, ConsoleSidebar, and any dashboard navigation chrome", () => {
-      currentPathname = "/login";
-      const inspector = inspectHtml(
-        el(
-          ThemeProvider,
-          null,
-          el(ConsoleShell, null, el("div", { id: "auth-content" }, "Login Form")),
-        ),
+    /**
+     * Route isolation is enforced by the Next.js route tree, not by the shell
+     * inspecting the pathname.
+     *
+     * The sign-in route lives outside the authenticated `(app)` group, so the
+     * `ConsoleShell` — and therefore the sidebar — is never mounted for it at
+     * all. That is strictly stronger than the previous contract, where the shell
+     * was mounted everywhere and had to branch on `usePathname()` to decide
+     * whether to hide its own chrome.
+     */
+    test("1.1 The /login route lives outside the authenticated (app) group, so ConsoleShell cannot wrap it", () => {
+      const consoleApp = path.join(APPS_PATH, "console/src/app");
+
+      // The sign-in route is NOT inside the authenticated group…
+      expect(fs.existsSync(path.join(consoleApp, "(auth)/login/page.tsx"))).toBeTrue();
+      expect(fs.existsSync(path.join(consoleApp, "(app)/login"))).toBeFalse();
+
+      // …and there is no top-level `/login` route that could bypass the group.
+      expect(fs.existsSync(path.join(consoleApp, "login"))).toBeFalse();
+
+      // The shell is mounted only by the authenticated group layout.
+      const groupLayout = fs.readFileSync(path.join(consoleApp, "(app)/layout.tsx"), "utf-8");
+      expect(groupLayout).toContain("ConsoleShell");
+
+      // The root layout must NOT mount the shell — that was the leak.
+      const rootLayout = fs.readFileSync(path.join(consoleApp, "layout.tsx"), "utf-8");
+      expect(rootLayout).not.toContain("ConsoleShell");
+
+      // The shell itself has no pathname branching left to get wrong.
+      const shellSource = fs.readFileSync(
+        path.join(APPS_PATH, "console/src/components/console-shell.tsx"),
+        "utf-8",
       );
-
-      // Must contain children inside main
-      expect(inspector.contains('id="auth-content"')).toBeTrue();
-      expect(inspector.contains("Login Form")).toBeTrue();
-      expect(inspector.contains('<main class="min-h-screen w-full">')).toBeTrue();
-
-      // Must strictly omit ConsoleSidebar & desktop sidebar
-      expect(inspector.contains("Sidebar navigation")).toBeFalse();
-      expect(inspector.contains("<aside")).toBeFalse();
-      expect(inspector.contains("SidebarNav")).toBeFalse();
-
-      // Must strictly omit mobile header bar and hamburger button
-      expect(inspector.contains("Toggle navigation menu")).toBeFalse();
-      expect(inspector.contains("First Cup Console")).toBeFalse();
-      expect(inspector.contains("mobile-drawer")).toBeFalse();
-
-      // Must strictly omit dashboard navigation links
-      expect(inspector.contains('href="/dashboard"')).toBeFalse();
-      expect(inspector.contains('href="/preferences"')).toBeFalse();
-      expect(inspector.contains('href="/billing"')).toBeFalse();
-      expect(inspector.contains("Today's Digest")).toBeFalse();
-      expect(inspector.contains("Preferences")).toBeFalse();
-      expect(inspector.contains("Subscription")).toBeFalse();
-
-      // Must strictly omit user profile footer
-      expect(inspector.contains("Engineering Lead")).toBeFalse();
-      expect(inspector.contains("Sign Out")).toBeFalse();
+      expect(shellSource).not.toContain("usePathname");
+      expect(shellSource).not.toContain('pathname === "/login"');
     });
 
-    test("1.2 Rendering nested /login routes (/login/callback, /login/reset) under ConsoleShell strictly omits navigation chrome", () => {
-      const subroutes = ["/login/callback", "/login/reset", "/login/verify"];
+    test("1.2 Nested /login subroutes are equally outside the authenticated group", () => {
+      const consoleApp = path.join(APPS_PATH, "console/src/app");
 
-      for (const route of subroutes) {
-        currentPathname = route;
-        const inspector = inspectHtml(
-          el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, `Subroute ${route}`))),
-        );
+      // No nested login route exists inside the authenticated group, so
+      // /login/callback, /login/reset and /login/verify cannot inherit chrome.
+      expect(fs.existsSync(path.join(consoleApp, "(app)/login/callback"))).toBeFalse();
+      expect(fs.existsSync(path.join(consoleApp, "(app)/login/reset"))).toBeFalse();
+      expect(fs.existsSync(path.join(consoleApp, "(app)/login/verify"))).toBeFalse();
 
-        expect(inspector.contains(`Subroute ${route}`)).toBeTrue();
-        expect(inspector.contains("<aside")).toBeFalse();
-        expect(inspector.contains("Toggle navigation menu")).toBeFalse();
-        expect(inspector.contains('href="/dashboard"')).toBeFalse();
-      }
+      // The shell renders its children unconditionally, so any route inside the
+      // group always gets the navigation chrome.
+      currentPathname = "/login/callback";
+      const inspector = inspectHtml(
+        el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, "Subroute"))),
+      );
+      expect(inspector.contains("Sidebar navigation")).toBeTrue();
     });
 
-    test("1.3 Rendering authenticated routes (/dashboard, /preferences, /billing, /) under ConsoleShell strictly includes ConsoleSidebar", () => {
+    test("1.3 Rendering authenticated routes under ConsoleShell strictly includes ConsoleSidebar", () => {
       const authRoutes = ["/dashboard", "/preferences", "/billing", "/"];
 
       for (const route of authRoutes) {
@@ -207,7 +208,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
         // Sidebar landmarks present
         expect(inspector.contains('aria-label="Sidebar navigation"')).toBeTrue();
-        expect(inspector.contains("hidden md:flex")).toBeTrue();
+        expect(inspector.contains("md:flex")).toBeTrue();
 
         // Mobile header present
         expect(inspector.contains("Toggle navigation menu")).toBeTrue();
@@ -253,21 +254,24 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeTrue();
     });
 
-    test("1.5 Dynamic transition: switching pathname from /dashboard to /login switches from shell to isolated container", () => {
-      // Step 1: Render /dashboard
-      currentPathname = "/dashboard";
-      let inspector = inspectHtml(
-        el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, "Dashboard"))),
+    test("1.5 Dynamic transition: the shell no longer branches on pathname, so no transition can leak chrome", () => {
+      // The shell renders the same chrome for every route inside the
+      // authenticated group. Isolation is a property of the route tree, not of
+      // a runtime branch that can be wrong.
+      const shellSource = fs.readFileSync(
+        path.join(APPS_PATH, "console/src/components/console-shell.tsx"),
+        "utf-8",
       );
-      expect(inspector.contains("Sidebar navigation")).toBeTrue();
+      expect(shellSource).not.toContain("usePathname");
+      expect(shellSource).not.toContain("isAuthRoute");
 
-      // Step 2: Render /login
+      // Rendering at a login-ish pathname inside the group still yields chrome,
+      // proving the shell is not silently hiding anything.
       currentPathname = "/login";
-      inspector = inspectHtml(
+      const inspector = inspectHtml(
         el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, "Login"))),
       );
-      expect(inspector.contains("Sidebar navigation")).toBeFalse();
-      expect(inspector.contains('<main class="min-h-screen w-full">')).toBeTrue();
+      expect(inspector.contains("Sidebar navigation")).toBeTrue();
     });
   });
 
@@ -419,17 +423,10 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       expect(typeof (globalThis as Record<string, unknown>).window).toBe("undefined");
       expect(typeof (globalThis as Record<string, unknown>).localStorage).toBe("undefined");
 
-      // Render ConsoleShell with login
-      currentPathname = "/login";
-      let html = renderToStaticMarkup(
-        el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, "Pure SSR Login"))),
-      );
-      expect(html.includes("Pure SSR Login")).toBeTrue();
-      expect(html.includes("<aside")).toBeFalse();
-
-      // Render ConsoleShell with dashboard
+      // The shell no longer branches on pathname, so it renders the same
+      // chrome in every environment — including a pure server render.
       currentPathname = "/dashboard";
-      html = renderToStaticMarkup(
+      const html = renderToStaticMarkup(
         el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, "Pure SSR Dashboard"))),
       );
       expect(html.includes("Pure SSR Dashboard")).toBeTrue();
@@ -496,7 +493,17 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       expect(layoutSrc.includes('<ThemeScript defaultTheme="system" />')).toBeTrue();
       expect(layoutSrc.includes('<ThemeProvider defaultTheme="system">')).toBeTrue();
       expect(layoutSrc.includes("suppressHydrationWarning")).toBeTrue();
-      expect(layoutSrc.includes("<ConsoleShell>{children}</ConsoleShell>")).toBeTrue();
+
+      // The root layout is document chrome only. The subscriber shell is
+      // mounted by the authenticated `(app)` group layout, so it can never
+      // wrap the sign-in route.
+      expect(layoutSrc).not.toContain("ConsoleShell");
+
+      const groupLayoutSrc = fs.readFileSync(
+        path.join(APPS_PATH, "console/src/app/(app)/layout.tsx"),
+        "utf8",
+      );
+      expect(groupLayoutSrc).toContain("<ConsoleShell>{children}</ConsoleShell>");
     });
   });
 
@@ -595,25 +602,21 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       expect(typeof threw).toBe("boolean");
     });
 
-    test("5.2 Subpath isolation: Query strings and deep subpaths on /login never leak dashboard chrome", () => {
-      const deepAuthPaths = [
-        "/login?returnTo=%2Fdashboard",
-        "/login?error=OAuthFailed",
-        "/login/sso",
-        "/login/enterprise/saml",
-      ];
+    test("5.2 Subpath isolation: deep subpaths and query strings cannot leak chrome into the sign-in route", () => {
+      const consoleApp = path.join(APPS_PATH, "console/src/app");
 
-      for (const p of deepAuthPaths) {
-        currentPathname = p;
-        const inspector = inspectHtml(
-          el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, `Auth at ${p}`))),
-        );
+      // No route in the authenticated group can be reached through a /login
+      // subpath or query string, because the group is a distinct branch of the
+      // route tree.
+      expect(fs.existsSync(path.join(consoleApp, "(app)/login"))).toBeFalse();
+      expect(fs.existsSync(path.join(consoleApp, "(app)/login/sso"))).toBeFalse();
+      expect(fs.existsSync(path.join(consoleApp, "(app)/login/enterprise"))).toBeFalse();
 
-        expect(inspector.contains(`Auth at ${p}`)).toBeTrue();
-        expect(inspector.contains("Sidebar navigation")).toBeFalse();
-        expect(inspector.contains("Toggle navigation menu")).toBeFalse();
-        expect(inspector.contains('href="/dashboard"')).toBeFalse();
-      }
+      // The sign-in route renders no shell at all, so a query string on it has
+      // nothing to leak into.
+      const loginSource = fs.readFileSync(path.join(consoleApp, "(auth)/login/page.tsx"), "utf8");
+      expect(loginSource).not.toContain("ConsoleShell");
+      expect(loginSource).not.toContain("ConsoleSidebar");
     });
 
     test("5.3 Authentication mode toggle: Switching between Sign In and Register updates card title, description, and adds Name field", () => {
@@ -644,8 +647,11 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       expect(loginSrc.includes('autoComplete="name"')).toBeTrue();
     });
 
-    test("5.4 Root route redirect: apps/console/src/app/page.tsx executes redirect('/dashboard')", () => {
-      const rootPageSrc = fs.readFileSync(path.join(APPS_PATH, "console/src/app/page.tsx"), "utf8");
+    test("5.4 Root route redirect: apps/console/src/app/(app)/page.tsx executes redirect('/dashboard')", () => {
+      const rootPageSrc = fs.readFileSync(
+        path.join(APPS_PATH, "console/src/app/(app)/page.tsx"),
+        "utf8",
+      );
 
       expect(rootPageSrc.includes('redirect("/dashboard")')).toBeTrue();
     });

@@ -1,25 +1,28 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import type * as React from "react";
+import { ProfileProvider } from "../lib/use-profile";
 import { ConsoleSidebar } from "./console-sidebar";
 
 export interface ConsoleShellProps {
   children: React.ReactNode;
 }
 
+/**
+ * Authenticated console chrome.
+ *
+ * Rendered only by the `(app)` route group layout, which has already verified
+ * the session server- and client-side. The `/login` special case that used to
+ * live here is gone: the sign-in route sits outside this group, so the sidebar
+ * can no longer leak onto the login page.
+ */
 export function ConsoleShell({ children }: ConsoleShellProps) {
-  const pathname = usePathname();
-  const isAuthRoute = pathname === "/login" || pathname?.startsWith("/login");
-
-  if (isAuthRoute) {
-    return <main className="min-h-screen w-full">{children}</main>;
-  }
-
   return (
-    <div className="min-h-screen bg-background text-foreground antialiased flex flex-col md:flex-row w-full">
-      <ConsoleSidebar />
-      <main className="flex-1 p-6 md:p-10 max-w-5xl overflow-y-auto">{children}</main>
-    </div>
+    <ProfileProvider>
+      <div className="flex min-h-screen w-full flex-col bg-background text-foreground antialiased md:flex-row">
+        <ConsoleSidebar />
+        <main className="max-w-5xl flex-1 overflow-y-auto p-6 md:p-10">{children}</main>
+      </div>
+    </ProfileProvider>
   );
 }

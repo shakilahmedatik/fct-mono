@@ -58,7 +58,10 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
 
   rustfs:
-    image: rustfs/rustfs:latest
+    # Pinned: `latest` made every deploy pull a different daemon build, so a
+    # rollback was not reproducible. 1.0.3 is the release this file was last
+    # verified against.
+    image: rustfs/rustfs:1.0.3
     container_name: firstcup-prod-rustfs
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -78,20 +81,55 @@ services:
   # development file has, so the audio bucket could simply never exist and
   # every upload would fall through to the (broken) local-filesystem tier.
   rustfs-init:
-    image: rustfs/mc:latest
+    image: amazon/aws-cli:2.38.4
     container_name: firstcup-prod-rustfs-init
     depends_on:
       rustfs:
         condition: service_healthy
+    # The bucket stays PRIVATE and is never granted public read.
+    #
+    # Audio objects are delivered to recipients as PRESIGNED links
+    # (`X-Amz-Signature`, see apps/worker/src/audio/storage/presign.ts), so the
+    # bucket needs no public grant at all. Making it public instead would put
+    # every user's briefing behind a permanent, guessable URL
+    # (`…/audio/{digestId}.mp3`) that never expires. The only grants below are
+    # the ones the worker itself needs.
     entrypoint: >
       /bin/sh -c "
-      mc alias set local http://rustfs:9000 $${RUSTFS_ACCESS_KEY} $${RUSTFS_SECRET_KEY} &&
-      mc mb --ignore-existing local/$${STORAGE_BUCKET} &&
-      echo 'Bucket ready';
+      set -e;
+      aws --endpoint-url http://rustfs:9000 s3 mb s3://$${STORAGE_BUCKET} --no-cli-pager > /dev/null 2>&1 || true;
+      aws --endpoint-url http://rustfs:9000 s3api put-bucket-policy --no-cli-pager \
+        --bucket $${STORAGE_BUCKET} \
+        --policy '{
+          \"Version\": \"2012-10-17\",
+          \"Statement\": [
+            {
+              \"Sid\": \"DenyInsecureTransport\",
+              \"Effect\": \"Deny\",
+              \"Principal\": \"*\",
+              \"Action\": \"s3:*\",
+              \"Resource\": [
+                \"arn:aws:s3:::$${STORAGE_BUCKET}\",
+                \"arn:aws:s3:::$${STORAGE_BUCKET}/*\"
+              ],
+              \"Condition\": { \"Bool\": { \"aws:SecureTransport\": \"false\" } }
+            },
+            {
+              \"Sid\": \"DenyUnEncryptedObjectUploads\",
+              \"Effect\": \"Deny\",
+              \"Principal\": \"*\",
+              \"Action\": \"s3:PutObject\",
+              \"Resource\": \"arn:aws:s3:::$${STORAGE_BUCKET}/*\",
+              \"Condition\": { \"Null\": { \"s3:x-amz-server-side-encryption\": \"true\" } }
+            }
+          ]
+        }';
+      echo 'Bucket ready: private, no public read, plaintext transport denied.';
       "
     environment:
-      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID must be set}
-      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY must be set}
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID must be set}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY must be set}
+      AWS_DEFAULT_REGION: us-east-1
       STORAGE_BUCKET: ${STORAGE_BUCKET:-first-cup-tech-audio}
     restart: "no"
 
@@ -143,11 +181,9 @@ services:
       test:
         [
           "CMD",
-          "wget",
-          "--no-verbose",
-          "--tries=1",
-          "--spider",
-          "http://localhost:4000/health",
+          "bun",
+          "-e",
+          "const r = await fetch('http://localhost:4000/health').catch(() => null); process.exit(r && r.ok ? 0 : 1)",
         ]
       interval: 30s
       timeout: 5s
@@ -160,6 +196,12 @@ services:
       dockerfile: apps/worker/Dockerfile
     container_name: firstcup-prod-worker
     restart: unless-stopped
+    # Docker SIGKILLs 10 seconds after SIGTERM by default, while an audio job is
+    # allowed 300 seconds of in-flight work (AUDIO_LOCK_DURATION_MS in
+    # apps/worker/src/workers/audio-generation.worker.ts). Without this window
+    # every deploy dropped the in-flight synthesis mid-write and left a digest
+    # whose audio was half uploaded. 330s > the longest job.
+    stop_grace_period: 330s
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-first_cup_tech}
@@ -187,6 +229,31 @@ services:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
+    # The healthcheck probes `/ready`, not `/health`.
+    #
+    # `/health` only reports that the process is alive, so a worker whose Redis
+    # connection died — the worker connection uses `maxRetriesPerRequest: null`,
+    # which is what BullMQ requires — stayed "healthy" while every queue it had
+    # to serve was unreachable. `/ready` is the endpoint that checks Redis and
+    # all four BullMQ workers, and the health server binds 0.0.0.0 so this probe
+    # is reachable from inside the container.
+    #
+    # A lone `pipeline_recency` failure is tolerated on purpose: freshness is a
+    # daily business signal, not a dependency, and the cron only runs at 06:00
+    # UTC — failing the container on it would mark a healthy worker unhealthy
+    # for most of the day and, on an autohealing orchestrator, restart-loop it.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const h = await fetch('http://localhost:4001/health', {signal: AbortSignal.timeout(5000)}).catch(() => null); if (!h || !h.ok) { console.error('worker liveness probe failed'); process.exit(1); } const r = await fetch('http://localhost:4001/ready', {signal: AbortSignal.timeout(10000)}).catch(() => null); if (!r) { console.error('worker readiness probe did not answer'); process.exit(1); } const b = await r.json().catch(() => null); const failed = (b?.failed ?? []).filter((c) => c.name !== 'pipeline_recency'); if (!r.ok || failed.length > 0) { console.error('worker not ready:', JSON.stringify(b)); process.exit(1); } console.log('worker ready');",
+        ]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
 
 volumes:
   prod_pg_data:

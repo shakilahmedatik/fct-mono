@@ -350,7 +350,7 @@ describe("Tier 2: Boundary & Corner Cases", () => {
 
     test("2.25 Cross-tab event listener registration and removal lifecycle", () => {
       let listenerCalled = false;
-      const handler = (e: any) => {
+      const handler = (e: { key?: string }) => {
         if (e.key === "fc-theme") listenerCalled = true;
       };
 

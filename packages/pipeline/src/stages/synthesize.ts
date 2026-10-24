@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { generateCompletion } from "../ai";
 import { sanitizeHtmlContent, sanitizePlainText } from "../sanitize";
 import type { RankedStory } from "../types";
+import { fenceUntrustedBlock, untrustedPreamble } from "./prompt-fence";
 
 export function formatBlogDate(date: Date): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -21,6 +22,17 @@ export interface AudioScriptOptions {
   wordsPerMinute?: number;
 }
 
+/**
+ * The longest script we will synthesise.
+ *
+ * A TTS provider bills by character and rejects very long inputs; an unbounded
+ * model response turns one digest into an unbounded bill.
+ */
+const MAX_SCRIPT_WORDS = 400;
+
+/** Below this, the model returned nothing usable and synthesis must not run. */
+const MIN_SCRIPT_WORDS = 20;
+
 export async function generateDailyAudioScript(
   stories: RankedStory[],
   date = new Date(),
@@ -33,35 +45,59 @@ export async function generateDailyAudioScript(
   const formattedDate = formatBlogDate(date);
   const wpm = options?.wordsPerMinute ?? 150;
 
-  const storiesText = stories
-    .map(
-      (s, i) => `
-    Story ${i + 1}: ${s.story.canonicalTitle}
-    Source: ${s.story.dominantSource}
-    Summary: ${s.story.signals[0]?.summary || ""}
-    Why it matters: ${s.whyItMatters}
-  `,
-    )
-    .join("\n\n");
+  /**
+   * Every field below is third-party content: `canonicalTitle` and `summary`
+   * come from an RSS feed, a Hacker News submission or a Reddit post that any
+   * anonymous author controls, and `whyItMatters` is model output derived from
+   * that same content.
+   *
+   * This prompt's output is spoken **aloud to paying subscribers** by the TTS
+   * provider, so an injected instruction here lands directly in the audio
+   * channel — the worst possible place for one.
+   */
+  const storiesText = fenceUntrustedBlock(
+    stories.flatMap((s, i) => [
+      [`Story ${i + 1}`, s.story.canonicalTitle],
+      ["Source", s.story.dominantSource],
+      ["Summary", s.story.signals[0]?.summary || ""],
+      ["Why it matters", s.whyItMatters],
+    ]),
+  );
 
-  const maxWords = 400; // strictly ~2-3 minutes at 150wpm
+  const prompt = `${untrustedPreamble()}
 
-  const prompt = `Write an engaging, energetic, and professional daily tech podcast script for "First Cup Tech" for ${formattedDate}.
-  
-  CRITICAL CONSTRAINT: The final script MUST be extremely concise, strictly under ${maxWords} words in total length, and take no longer than 2 to 3 minutes to read out loud. Do not exceed this limit under any circumstances. Keep explanations brief and punchy.
-  
+Write an engaging, energetic, and professional daily tech podcast script for "First Cup Tech" for ${formattedDate}.
+
+  CRITICAL CONSTRAINT: The final script MUST be extremely concise, strictly under ${MAX_SCRIPT_WORDS} words in total length, and take no longer than 2 to 3 minutes to read out loud. Do not exceed this limit under any circumstances. Keep explanations brief and punchy.
+
   Cover the following stories in order. Make smooth transitions between them. It should sound like a natural human speaking, like a tale, exciting and engaging. DO NOT output any meta-text (e.g. [Host says], [Intro music]). Just output the spoken script directly.
-  
+
   Stories:
   ${storiesText}
   `;
 
-  const script = await generateCompletion(
+  const raw = await generateCompletion(
     prompt,
     "You are a charismatic tech podcast host. You speak with high energy, clarity, and deep engineering knowledge.",
   );
 
-  const wordCount = script.split(/\s+/).length;
+  const script = raw.trim();
+  const wordCount = script.length === 0 ? 0 : script.split(/\s+/).length;
+
+  /**
+   * `generateCompletion` resolves to `""` on a provider refusal or a truncated
+   * response rather than throwing. Persisting that would create an audio brief
+   * with an empty script, a `wordCount` of 1 and a floor duration of 30 seconds
+   * — a billed "briefing" that is silence. Fail loudly instead: the caller
+   * already isolates per-user failures, so this costs one user, not the cohort.
+   */
+  if (wordCount < MIN_SCRIPT_WORDS) {
+    throw new Error(
+      `Audio script generation produced ${wordCount} words (minimum ${MIN_SCRIPT_WORDS}); ` +
+        "refusing to synthesise an empty briefing",
+    );
+  }
+
   const durationSec = Math.max(30, Math.ceil((wordCount / wpm) * 60));
 
   return { script, durationSec, wordCount };

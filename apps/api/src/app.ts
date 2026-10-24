@@ -85,8 +85,12 @@ export const app = new Hono<AppBindings>()
   .use("*", secureHeadersMiddleware)
   .use("*", bodyLimit())
   .use("*", requestTimeout())
-  .use("*", rateLimiter(120, 60))
-  // Health checks
+  // Health checks are registered BEFORE the rate limiter, on purpose.
+  //
+  // Hono applies middleware in registration order, so a limiter mounted above
+  // them throttled the orchestrator's own probes: under a flood every replica
+  // answered /health with 429, the orchestrator saw an unhealthy pod and
+  // restarted it — a self-inflicted outage caused by attacker traffic.
   .get("/health", (c) =>
     c.json({
       status: "ok",
@@ -107,6 +111,7 @@ export const app = new Hono<AppBindings>()
       ready ? 200 : 503,
     );
   })
+  .use("*", rateLimiter(120, 60))
   // Mount modular route handlers.
   //
   // `/auth` is mounted at `/api/auth` to match Better Auth's default

@@ -101,7 +101,7 @@ export function parseCssVariables(cssFilePath: string = UI_STYLES_PATH): {
 /**
  * Renders a React element to an HTML string
  */
-export function renderComponent(element: any): string {
+export function renderComponent(element: React.ReactElement): string {
   return renderToStaticMarkup(element);
 }
 

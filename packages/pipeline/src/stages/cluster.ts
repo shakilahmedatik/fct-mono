@@ -14,12 +14,54 @@ export const EMBEDDING_DIM = 384; // xenova-all-minilm-l6-v2 dimension
  */
 const EMBEDDING_CONCURRENCY = 4;
 
+/**
+ * Cosine similarity between two embeddings.
+ *
+ * Previously this was an un-normalised dot product over a hardcoded
+ * `EMBEDDING_DIM` loop. Two problems: it only matched `cosineSimilarity` when
+ * the model happened to emit unit vectors, and reading past the end of either
+ * array yields `undefined`, so `undefined * number` is `NaN` — which compares
+ * false against every threshold and silently degrades clustering into "every
+ * signal is its own cluster". Swapping the embedding model to a different
+ * dimension would have triggered that invisibly.
+ *
+ * The length is now read from the vectors and a magnitude guard rejects
+ * degenerate (all-zero) vectors.
+ */
 export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  const n = Math.min(a.length, b.length);
+  if (n === 0) return 0;
+
   let dot = 0;
-  for (let i = 0; i < EMBEDDING_DIM; i++) {
-    dot += a[i] * b[i];
+  let magA = 0;
+  let magB = 0;
+
+  for (let i = 0; i < n; i++) {
+    const x = a[i];
+    const y = b[i];
+    dot += x * y;
+    magA += x * x;
+    magB += y * y;
   }
-  return dot;
+
+  // A zero-magnitude vector has no direction; similarity is undefined.
+  if (magA === 0 || magB === 0) return 0;
+
+  const similarity = dot / (Math.sqrt(magA) * Math.sqrt(magB));
+
+  // Guard against a non-finite result so it can never silently fail a
+  // threshold comparison in either direction.
+  return Number.isFinite(similarity) ? similarity : 0;
+}
+
+/**
+ * Whether every embedding has the expected dimension.
+ *
+ * A mismatch means the stored and freshly computed vectors cannot be compared
+ * meaningfully, so clustering should refuse rather than produce noise.
+ */
+export function embeddingsMatchDimension(vectors: readonly Float32Array[]): boolean {
+  return vectors.every((vec) => vec.length === EMBEDDING_DIM);
 }
 
 export function serializeEmbedding(vec: Float32Array): Buffer {
@@ -190,6 +232,21 @@ export async function clusterAndPersistStories(
   // 1. Calculate embeddings for each signal (bounded concurrency)
   const embeddings = await embedSignals(signals);
 
+  /**
+   * Refuse to cluster against a model whose output shape we do not understand.
+   *
+   * Without this, switching the embedding model silently produced all-singleton
+   * clusters (every comparison fell through to a `NaN` guard) and the pipeline
+   * carried on reporting success.
+   */
+  if (!embeddingsMatchDimension(embeddings)) {
+    const actual = embeddings[0]?.length;
+    throw new Error(
+      `Embedding dimension mismatch: expected ${EMBEDDING_DIM}, received ${actual}. ` +
+        "Refusing to cluster — change EMBEDDING_DIM alongside the model or restore the previous model.",
+    );
+  }
+
   // 2. In-memory Union-Find clustering across today's signals
   const parent = signals.map((_, i) => i);
   const find = (i: number): number => {
@@ -226,7 +283,6 @@ export async function clusterAndPersistStories(
   const recentDbStories = await db.query.stories.findMany({
     where: and(eq(schema.stories.status, "active"), gte(schema.stories.lastSeenAt, since)),
     orderBy: [desc(schema.stories.lastSeenAt)],
-    limit: 100,
   });
 
   const clusteredStories: ClusteredStory[] = [];
@@ -281,73 +337,78 @@ export async function clusterAndPersistStories(
       }
     }
 
-    let finalStoryId = matchedDbStory?.id ?? null;
-    let isExisting = false;
+    const isExisting = Boolean(matchedDbStory?.id);
+    const finalStoryId = matchedDbStory?.id ?? crypto.randomUUID();
 
     // The cluster id of a re-linked story is the one already stored on the
     // story row, so `stories.cluster_id` and the cluster id used by the
     // memberships/signals of that story can never diverge.
     const clusterId = matchedDbStory?.clusterId ?? newClusterId;
 
-    if (finalStoryId) {
-      // Update existing story lastSeenAt (and keep the cluster id in sync)
-      isExisting = true;
-      await db
-        .update(schema.stories)
-        .set({
-          lastSeenAt: new Date(),
-          topics: allTopics,
+    await db.transaction(async (tx) => {
+      if (isExisting) {
+        // Update existing story lastSeenAt and update centroid embedding
+        await tx
+          .update(schema.stories)
+          .set({
+            lastSeenAt: new Date(),
+            topics: allTopics,
+            clusterId,
+            embedding: serializeEmbedding(centroid),
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.stories.id, finalStoryId));
+      } else {
+        // Create new story in DB
+        await tx.insert(schema.stories).values({
+          id: finalStoryId,
+          canonicalTitle,
           clusterId,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.stories.id, finalStoryId));
-    } else {
-      // Create new story in DB
-      finalStoryId = crypto.randomUUID();
-      await db.insert(schema.stories).values({
-        id: finalStoryId,
-        canonicalTitle,
-        clusterId,
-        dominantSource,
-        status: "active",
-        embeddingModel: "xenova-all-minilm-l6-v2",
-        embedding: serializeEmbedding(centroid),
-        embeddingDim: EMBEDDING_DIM,
-        topics: allTopics,
-        firstSeenAt: new Date(),
-        lastSeenAt: new Date(),
-      });
-    }
+          dominantSource,
+          status: "active",
+          embeddingModel: "xenova-all-minilm-l6-v2",
+          embedding: serializeEmbedding(centroid),
+          embeddingDim: EMBEDDING_DIM,
+          topics: allTopics,
+          firstSeenAt: new Date(),
+          lastSeenAt: new Date(),
+        });
+      }
 
-    // Insert memberships for all signals in this cluster in one round trip.
-    // `onConflictDoNothing` ignores exactly the unique-constraint violations
-    // (a source item that was already ingested) — the previous implementation
-    // swallowed *every* error, which hid real database failures.
-    for (const sig of clusterSignals) {
-      sig.clusterId = clusterId;
-    }
+      // Insert memberships for all signals in this cluster in one round trip.
+      for (const sig of clusterSignals) {
+        sig.clusterId = clusterId;
+      }
 
-    if (clusterSignals.length > 0) {
-      await db
-        .insert(schema.storyMemberships)
-        .values(
-          clusterSignals.map((sig) => ({
-            id: crypto.randomUUID(),
-            storyId: finalStoryId,
-            sourceItemId: `${sig.source}:${sig.sourceItemId}`,
-            source: sig.source,
-            url: sig.url,
-            title: sig.title,
-            summary: sig.summary,
-            contentHash: sig.contentHash,
-            publishedAt: sig.publishedAt,
-            isFollowUp: isExisting,
-            rankScore: sig.engagementScore * 0.5 + sig.freshnessScore * 0.5,
-            topics: sig.topics,
-          })),
-        )
-        .onConflictDoNothing();
-    }
+      if (clusterSignals.length > 0) {
+        const insertedMemberships = await tx
+          .insert(schema.storyMemberships)
+          .values(
+            clusterSignals.map((sig) => ({
+              id: crypto.randomUUID(),
+              storyId: finalStoryId,
+              sourceItemId: `${sig.source}:${sig.sourceItemId}`,
+              source: sig.source,
+              url: sig.url,
+              title: sig.title,
+              summary: sig.summary,
+              contentHash: sig.contentHash,
+              publishedAt: sig.publishedAt,
+              isFollowUp: isExisting,
+              rankScore: sig.engagementScore * 0.5 + sig.freshnessScore * 0.5,
+              topics: sig.topics,
+            })),
+          )
+          .onConflictDoNothing()
+          .returning({ id: schema.storyMemberships.id });
+
+        // If a new story was created but all its signals were already claimed,
+        // delete the story to prevent leaving an orphan empty story row.
+        if (!isExisting && insertedMemberships.length === 0) {
+          await tx.delete(schema.stories).where(eq(schema.stories.id, finalStoryId));
+        }
+      }
+    });
 
     clusteredStories.push({
       id: finalStoryId,

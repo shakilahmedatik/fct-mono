@@ -1,4 +1,5 @@
-import type { DeliveryChannel } from "./types";
+import { workerLogger } from "../lib/logger";
+import type { DeliveryChannel, DeliveryErrorCode } from "./types";
 
 /**
  * The parts of the audio brief that the delivery guards need.
@@ -8,6 +9,44 @@ export interface DeliveryBriefState {
   audioUrl: string | null;
   deliveryStatus: string | null;
   deliveryChannel: string | null;
+}
+
+/**
+ * Raised when the delivery adapter reported a failure that is expected to
+ * succeed on a later attempt.
+ *
+ * BullMQ only retries a job whose processor *throws*; a normal return marks the
+ * job COMPLETED and burns the remaining `attempts`. A transient Telegram 5xx or
+ * a Resend timeout is therefore thrown — the briefing is retried with the
+ * configured backoff instead of being dropped with a "completed" job.
+ *
+ * Permanent failures (a blocked bot, a suppressed address, a recipient without
+ * a verified chat id) must NOT use this class: they are returned as a skipped
+ * result, because retrying them cannot change the outcome.
+ */
+export class TransientDeliveryError extends Error {
+  readonly channel: DeliveryChannel;
+  readonly digestId: string;
+  readonly userId: string;
+  readonly errorCode?: DeliveryErrorCode | string;
+  readonly statusCode?: number;
+
+  constructor(params: {
+    channel: DeliveryChannel;
+    digestId: string;
+    userId: string;
+    message: string;
+    errorCode?: DeliveryErrorCode | string;
+    statusCode?: number;
+  }) {
+    super(params.message);
+    this.name = "TransientDeliveryError";
+    this.channel = params.channel;
+    this.digestId = params.digestId;
+    this.userId = params.userId;
+    this.errorCode = params.errorCode;
+    this.statusCode = params.statusCode;
+  }
 }
 
 /**
@@ -49,15 +88,26 @@ export class AudioNotReadyError extends Error {
  * Make sure the audio exists before the briefing is sent.
  *
  * A failed synthesis does not block the delivery: the briefing is then sent
- * without the audio attachment.
+ * without the audio attachment. The briefing is only held back while the audio
+ * job is still running — and on the LAST delivery attempt there is nothing left
+ * to wait for, so the text digest is sent instead of letting the briefing be
+ * dropped.
  */
 export function ensureAudioReady(
   brief: DeliveryBriefState | null | undefined,
-  options: { audioEnabled: boolean; digestId: string },
+  options: { audioEnabled: boolean; digestId: string; isFinalAttempt?: boolean },
 ): void {
   if (!options.audioEnabled) return;
   if (!brief) return;
   if (brief.status === "ready" || brief.status === "failed") return;
+
+  if (options.isFinalAttempt) {
+    workerLogger.warn(
+      { digestId: options.digestId, audioStatus: brief.status },
+      "The audio brief is still not ready on the final delivery attempt — delivering the digest as text instead of dropping it",
+    );
+    return;
+  }
 
   throw new AudioNotReadyError(options.digestId, brief.status);
 }

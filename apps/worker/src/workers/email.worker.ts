@@ -2,8 +2,12 @@ import { db, schema } from "@repo/db";
 import { type Job, Worker } from "bullmq";
 import { asc, eq } from "drizzle-orm";
 import { emailDelivery } from "../delivery";
-import { ensureAudioReady, isAlreadyDelivered } from "../delivery/guards";
-import type { DeliveryChannel } from "../delivery/types";
+import { ensureAudioReady, isAlreadyDelivered, TransientDeliveryError } from "../delivery/guards";
+import type {
+  DeliveryChannel,
+  DeliverySkippedResult,
+  DeliverySuccessResult,
+} from "../delivery/types";
 import { workerLogger } from "../lib/logger";
 import { QUEUES } from "../lib/queues";
 import { redisConnection } from "../lib/redis";
@@ -35,8 +39,14 @@ export function createEmailWorker() {
       const { digestId, userId } = job.data;
       const channel: DeliveryChannel = job.data.channel ?? "email";
 
+      // See the Telegram worker: the final attempt is the last chance to get
+      // the briefing in front of the user, so it goes out as text rather than
+      // being lost with an exhausted attempt budget.
+      const maxAttempts = job.opts.attempts ?? 1;
+      const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
+
       workerLogger.info(
-        { jobId: job.id, digestId, userId, channel },
+        { jobId: job.id, digestId, userId, channel, isFinalAttempt },
         "Processing Email briefing dispatch...",
       );
 
@@ -45,9 +55,11 @@ export function createEmailWorker() {
         with: { preference: true },
       });
 
+      // Orphaned job: the recipient no longer exists, so there is nothing to
+      // deliver to and nothing a retry could change.
       if (!user) {
         workerLogger.warn({ userId }, "User not found for Email delivery");
-        return { sent: false, reason: "user_not_found" };
+        return { delivered: false, reason: "user_not_found" } satisfies DeliverySkippedResult;
       }
 
       const digest = await db.query.digests.findFirst({
@@ -62,7 +74,7 @@ export function createEmailWorker() {
 
       if (!digest) {
         workerLogger.error({ digestId }, "Digest not found for Email delivery");
-        return { sent: false, reason: "digest_not_found" };
+        return { delivered: false, reason: "digest_not_found" } satisfies DeliverySkippedResult;
       }
 
       // Pre-send guard: this (digest, channel) was already delivered.
@@ -71,20 +83,22 @@ export function createEmailWorker() {
           { userId, digestId, channel },
           "Email delivery skipped — the briefing was already sent",
         );
-        return { sent: false, reason: "already_delivered" };
+        return { delivered: false, reason: "already_delivered" } satisfies DeliverySkippedResult;
       }
 
+      // A missing address is a state of the recipient, not a fault of the
+      // send — retrying cannot invent one. Returned, not thrown.
       if (!user.email) {
         workerLogger.warn({ userId }, "User has no email address. Skipping delivery.");
-        return { sent: false, reason: "no_email" };
+        return { delivered: false, reason: "no_email" } satisfies DeliverySkippedResult;
       }
 
-      // The briefing may only be sent once the audio exists. While the audio
-      // job is still running the delivery job fails with a retryable error
-      // and BullMQ retries it with a backoff.
+      // While the audio job is still running this throws and BullMQ retries;
+      // on the last attempt the digest is sent as text.
       ensureAudioReady(digest.audioBrief, {
         audioEnabled: user.preference?.audioEnabled !== false,
         digestId,
+        isFinalAttempt,
       });
 
       const deliveryItems = digest.items.map((i) => ({
@@ -108,7 +122,8 @@ export function createEmailWorker() {
       const payload = {
         recipientId: user.email,
         recipientName: user.name,
-        audioUrl: digest.audioBrief?.audioUrl,
+        // Only a `ready` brief has audio worth linking to.
+        audioUrl: digest.audioBrief?.status === "ready" ? digest.audioBrief.audioUrl : undefined,
         durationSec: digest.audioBrief?.durationSec ?? 180,
         title: digest.title || "First Cup Tech — Morning Brief & Audio Digest",
         caption: `Good morning ${user.name}. Here is your executive tech intelligence briefing for today:`,
@@ -142,7 +157,7 @@ export function createEmailWorker() {
           "Email briefing delivered successfully.",
         );
 
-        return { sent: true, messageId: result.messageId };
+        return { delivered: true, messageId: result.messageId } satisfies DeliverySuccessResult;
       }
 
       await db
@@ -155,37 +170,55 @@ export function createEmailWorker() {
         })
         .where(eq(schema.audioBriefs.digestId, digestId));
 
-      if (result.isPermanentFailure) {
-        // A hard bounce, a suppression or a complaint means the address cannot
-        // receive mail any more. The delivery channel is disabled so the
-        // address is not mailed again every morning.
-        //
-        // TODO(db): the schema has a single `channelEnabled` flag per user and
-        // no per-channel flag, so a per-channel preference (email disabled,
-        // telegram still on) needs a schema change owned by the database team.
-        if (user.preference) {
-          await db
-            .update(schema.userPreferences)
-            .set({ channelEnabled: false, updatedAt: new Date() })
-            .where(eq(schema.userPreferences.id, user.preference.id));
-        }
-
-        workerLogger.error(
-          { userId, email: user.email, error: result.errorMessage },
-          "Permanent email failure — the delivery channel of the user was disabled",
-        );
-      } else {
+      // A transient failure (5xx, 429, timeout, DNS) is THROWN so BullMQ
+      // retries it with the configured backoff. Returning here would mark the
+      // job COMPLETED, and the briefing would be gone with a green log line.
+      if (!result.isPermanentFailure) {
         workerLogger.warn(
-          { userId, error: result.errorMessage, permanent: result.isPermanentFailure },
-          "Email briefing delivery failed.",
+          {
+            userId,
+            digestId,
+            attempt: job.attemptsMade + 1,
+            of: maxAttempts,
+            error: result.errorMessage,
+          },
+          "Email briefing delivery failed transiently — BullMQ will retry it",
         );
+
+        throw new TransientDeliveryError({
+          channel,
+          digestId,
+          userId,
+          message: result.errorMessage || "Email dispatch failed",
+          errorCode: result.errorCode,
+        });
       }
 
+      // Permanent: a hard bounce, a suppression or a complaint. The address
+      // cannot receive mail any more, so the delivery channel is disabled and
+      // the briefing is not mailed again every morning.
+      //
+      // TODO(db): the schema has a single `channelEnabled` flag per user and
+      // no per-channel flag, so a per-channel preference (email disabled,
+      // telegram still on) needs a schema change owned by the database team.
+      if (user.preference) {
+        await db
+          .update(schema.userPreferences)
+          .set({ channelEnabled: false, updatedAt: new Date() })
+          .where(eq(schema.userPreferences.id, user.preference.id));
+      }
+
+      workerLogger.error(
+        { userId, email: user.email, error: result.errorMessage },
+        "Permanent email failure — the delivery channel of the user was disabled",
+      );
+
       return {
-        sent: false,
+        delivered: false,
+        reason: "permanent_failure",
         error: result.errorMessage,
-        isPermanentFailure: result.isPermanentFailure,
-      };
+        errorCode: result.errorCode,
+      } satisfies DeliverySkippedResult;
     },
     {
       connection: redisConnection,

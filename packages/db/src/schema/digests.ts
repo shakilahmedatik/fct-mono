@@ -1,4 +1,14 @@
-import { boolean, index, integer, pgTable, real, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import { audioStatusEnum, digestStatusEnum } from "./enums";
 import { stories } from "./stories";
 import { users } from "./users";
@@ -23,7 +33,10 @@ export const digests = pgTable(
     degraded: boolean("degraded").default(false).notNull(),
   },
   (table) => [
-    index("digest_user_id_digest_date_idx").on(table.userId, table.digestDate),
+    uniqueIndex("digest_user_id_digest_date_idx").on(table.userId, table.digestDate),
+    uniqueIndex("digest_master_digest_date_idx")
+      .on(table.digestDate)
+      .where(sql`${table.isMaster} = true`),
     index("digest_digest_date_idx").on(table.digestDate),
     index("digest_status_idx").on(table.status),
     index("digest_cohort_key_idx").on(table.cohortKey),

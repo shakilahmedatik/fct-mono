@@ -68,6 +68,19 @@ export const digestRepository = {
   },
 
   /**
+   * Fetch only what an ownership decision needs.
+   *
+   * `findById` pulls the whole digest — every item and its story — which is far
+   * more than an authorization check should read.
+   */
+  async findOwnershipById(id: string) {
+    return db.query.digests.findFirst({
+      where: eq(schema.digests.id, id),
+      columns: { id: true, userId: true, isMaster: true },
+    });
+  },
+
+  /**
    * Find a digest item and confirm the caller owns the digest it belongs to.
    *
    * Feedback used to accept an arbitrary `digestItemId`, which allowed a user
