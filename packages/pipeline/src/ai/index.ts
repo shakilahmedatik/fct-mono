@@ -4,7 +4,7 @@ import type { FeatureExtractionPipeline } from "@huggingface/transformers";
 import { pipeline } from "@huggingface/transformers";
 import OpenAI from "openai";
 import { logger } from "../stages/logger";
-import { getActiveAIConfig } from "./settings";
+import { type AIProviderId, getActiveAIConfig, resolveApiKey } from "./settings";
 import { assertSafeHttpUrl } from "./url-guard";
 
 export * from "./settings";

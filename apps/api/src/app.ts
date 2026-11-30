@@ -57,7 +57,14 @@ async function probe<T>(operation: Promise<T>, fallback: T): Promise<T> {
 async function checkDependencies(): Promise<{ postgres: boolean; redis: boolean }> {
   const [postgres, redis] = await Promise.all([
     probe(
-      db.$client`SELECT 1`.then(() => true),
+      // Deferred inside an async closure: merely accessing `db.$client`
+      // throws when DATABASE_URL is unset, and evaluating it as the
+      // argument to `probe(...)` would throw before probe's fallback
+      // could catch it — turning "not ready" into a 500.
+      (async () => {
+        await db.$client`SELECT 1`;
+        return true;
+      })(),
       false,
     ),
     probe(
