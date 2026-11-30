@@ -35,18 +35,11 @@ export interface SessionGateProps {
 /**
  * Client-side session gate.
  *
- * The API and these apps are different origins, and Better Auth issues a
- * host-only cookie scoped to the API host unless the deployment shares a cookie
- * domain. When it is host-only, the Next.js server genuinely cannot see the
- * session — so a server-only guard either locks every legitimate user out or
- * (as it did before) protects nothing at all.
- *
- * The browser can always reach the cookie, so this component is the
- * authoritative check. It runs on mount and on every navigation, and redirects
- * before rendering protected content.
- *
- * The server-side guard still runs first when the cookie is visible, so a valid
- * user normally sees no loading state at all.
+ * The apps' server layouts are the authoritative page guard (the session cookie
+ * is first-party via each app's same-origin `/api` rewrite). This component is
+ * a second layer: it re-checks on mount and on navigation so a session that
+ * expires or is revoked while a tab stays open is noticed and the user is sent
+ * back to sign-in.
  *
  * The redirect is a full navigation rather than a client-side route push. That
  * is deliberate: this component has no routing-framework dependency, and a

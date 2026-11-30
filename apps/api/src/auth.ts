@@ -1,6 +1,9 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { db, schema } from "@repo/db";
+import { ac, roles } from "@repo/shared-types/permissions";
 import { betterAuth } from "better-auth";
+import { admin, twoFactor } from "better-auth/plugins";
+import { sendTransactionalEmail } from "./lib/auth-email";
 import { getAllowedOrigins } from "./lib/origins";
 
 const isProd = process.env.NODE_ENV === "production";
@@ -16,6 +19,7 @@ const isProd = process.env.NODE_ENV === "production";
 const cookieDomain = process.env.COOKIE_DOMAIN;
 
 export const auth = betterAuth({
+  appName: "First Cup",
   baseURL: process.env.BETTER_AUTH_URL,
   database: drizzleAdapter(db, {
     provider: "pg",
@@ -25,6 +29,7 @@ export const auth = betterAuth({
       session: schema.sessions,
       account: schema.accounts,
       verification: schema.verifications,
+      twoFactor: schema.twoFactors,
     },
   }),
   advanced: {
@@ -43,33 +48,36 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    revokeSessionsOnPasswordReset: true,
+    async sendResetPassword({ user, url }) {
+      void sendTransactionalEmail({
+        to: user.email,
+        subject: "Reset your First Cup password",
+        text: `Hi ${user.name || "there"},\n\nUse the link below to reset your First Cup password:\n${url}\n\nIf you did not request a password reset, you can safely ignore this email.`,
+        html: `<p>Hi ${user.name || "there"},</p><p>Click the link below to reset your First Cup password:</p><p><a href="${url}">Reset password</a></p><p>If you did not request a password reset, you can safely ignore this email.</p>`,
+      });
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    autoSignInAfterVerification: true,
+    async sendVerificationEmail({ user, url }) {
+      void sendTransactionalEmail({
+        to: user.email,
+        subject: "Verify your First Cup email address",
+        text: `Hi ${user.name || "there"},\n\nPlease verify your email address for First Cup by clicking the link below:\n${url}\n\nThank you!`,
+        html: `<p>Hi ${user.name || "there"},</p><p>Please verify your email address for First Cup by clicking the link below:</p><p><a href="${url}">Verify email address</a></p>`,
+      });
+    },
   },
   user: {
     additionalFields: {
-      role: {
-        type: "string",
-        defaultValue: "user",
-        input: false,
-      },
       // New accounts start on the free tier. The previous default of "PRO"
       // meant every signup was entitled to paid behaviour and the cohort
       // paywall could never engage.
       plan: {
         type: "string",
         defaultValue: "FREE",
-        input: false,
-      },
-      banned: {
-        type: "boolean",
-        defaultValue: false,
-        input: false,
-      },
-      // `banExpires` has to be declared here or better-auth does not return it
-      // on `session.user`, which makes a temporary ban indistinguishable from a
-      // permanent one — the guard would never be able to lift it.
-      banExpires: {
-        type: "date",
-        required: false,
         input: false,
       },
       telegramChatId: {
@@ -84,6 +92,23 @@ export const auth = betterAuth({
       },
     },
   },
+  plugins: [
+    // Owns `role`, `banned`, `banReason`, `banExpires` and session
+    // `impersonatedBy`. Sign-in is refused for banned users, `banUser` revokes
+    // their sessions, and the `/api/auth/admin/*` endpoints are authorised
+    // against the shared access-control matrix in `@repo/shared-types`.
+    admin({
+      ac,
+      roles,
+      defaultRole: "user",
+      bannedUserMessage: "Account suspended",
+    }),
+    // TOTP + backup-code two-factor authentication (`two_factor` table +
+    // `user.two_factor_enabled`).
+    twoFactor({
+      issuer: "First Cup",
+    }),
+  ],
 });
 
 export type Auth = typeof auth;

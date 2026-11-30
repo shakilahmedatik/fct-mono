@@ -1,3 +1,4 @@
+import { ROLES, type Role } from "@repo/shared-types/permissions";
 import {
   Alert,
   AlertDescription,
@@ -24,6 +25,10 @@ export interface UserManageDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   user: AdminUserRow | null;
+  role: Role;
+  onRoleChange: (role: Role) => void;
+  canSetRole: boolean;
+  canBan: boolean;
   banned: boolean;
   onBannedChange: (banned: boolean) => void;
   banReason: string;
@@ -35,18 +40,14 @@ export interface UserManageDialogProps {
   onCopyId: (id: string) => void;
 }
 
-/**
- * Account management dialog.
- *
- * Only account suspension can be persisted — the admin API exposes
- * `POST /admin/users/:id/ban` and no role-assignment endpoint, so the role
- * selector is rendered disabled with an explicit explanation instead of
- * pretending to save a role change.
- */
 export function UserManageDialog({
   open,
   onOpenChange,
   user,
+  role,
+  onRoleChange,
+  canSetRole,
+  canBan,
   banned,
   onBannedChange,
   banReason,
@@ -57,6 +58,8 @@ export function UserManageDialog({
   copied,
   onCopyId,
 }: UserManageDialogProps) {
+  const canEditAnything = canSetRole || canBan;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -66,7 +69,7 @@ export function UserManageDialog({
             <span>User Profile &amp; Access Control</span>
           </DialogTitle>
           <DialogDescription>
-            Review account metadata and manage account suspension status.
+            Review account metadata, assign platform role, and manage suspension status.
           </DialogDescription>
         </DialogHeader>
 
@@ -121,7 +124,7 @@ export function UserManageDialog({
               </div>
             </div>
 
-            {/* Role — read only: the API has no role-assignment endpoint */}
+            {/* Role assignment */}
             <div className="space-y-2">
               <label
                 htmlFor="user-role-select"
@@ -131,16 +134,22 @@ export function UserManageDialog({
               </label>
               <Select
                 id="user-role-select"
-                value={user.role}
-                disabled
+                value={role}
+                disabled={!canSetRole}
+                onChange={(e) => onRoleChange(e.target.value as Role)}
                 className="w-full"
                 aria-describedby="user-role-note"
               >
-                <SelectOption value={user.role}>{user.role}</SelectOption>
+                {ROLES.map((r) => (
+                  <SelectOption key={r} value={r}>
+                    {r}
+                  </SelectOption>
+                ))}
               </Select>
               <p id="user-role-note" className="text-xs text-muted-foreground">
-                The admin API exposes no endpoint for changing a user&apos;s role, so this field is
-                read-only. Only account suspension can be changed here.
+                {canSetRole
+                  ? "Changing a user's role immediately revokes their active sessions so the new permissions take effect."
+                  : "Your role has read-only access and cannot change role assignments."}
               </p>
             </div>
 
@@ -149,6 +158,7 @@ export function UserManageDialog({
               <Switch
                 id="account-suspended-toggle"
                 checked={banned}
+                disabled={!canBan}
                 onCheckedChange={onBannedChange}
                 label="Suspend Account Access"
                 description="Block account from logging in and revoke its active sessions."
@@ -165,6 +175,7 @@ export function UserManageDialog({
                   <Textarea
                     id="ban-reason-input"
                     name="ban-reason"
+                    disabled={!canBan}
                     placeholder="Specify infraction (e.g. rate limit abuse, payment dispute, TOS violation)..."
                     value={banReason}
                     onChange={(e) => onBanReasonChange(e.target.value)}
@@ -187,16 +198,18 @@ export function UserManageDialog({
           >
             Cancel
           </DialogClose>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={onSave}
-            isLoading={isSaving}
-            className="gap-1.5 cursor-pointer text-xs font-semibold"
-          >
-            <Check className="h-3.5 w-3.5" />
-            <span>Save Changes</span>
-          </Button>
+          {canEditAnything && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onSave}
+              isLoading={isSaving}
+              className="gap-1.5 cursor-pointer text-xs font-semibold"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>Save Changes</span>
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

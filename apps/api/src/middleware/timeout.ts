@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { logger } from "./logger";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+const PLAYGROUND_TIMEOUT_MS = 180_000; // 3 minutes for interactive AI synthesis / TTS generation
 
 class RequestTimeoutError extends Error {
   constructor(ms: number) {
@@ -27,9 +28,17 @@ class RequestTimeoutError extends Error {
  */
 export function requestTimeout(timeoutMs = DEFAULT_TIMEOUT_MS) {
   const configured = Number.parseInt(process.env.REQUEST_TIMEOUT_MS ?? "", 10);
-  const limit = Number.isFinite(configured) && configured > 0 ? configured : timeoutMs;
+  const defaultLimit = Number.isFinite(configured) && configured > 0 ? configured : timeoutMs;
 
   return createMiddleware(async (c, next) => {
+    // Interactive playground runs (LLM synthesis, Kokoro TTS, blog generation)
+    // regularly exceed standard 30s timeouts, especially when using local models.
+    const isPlayground = c.req.path.startsWith("/admin/playground");
+    const limit =
+      isPlayground && timeoutMs === DEFAULT_TIMEOUT_MS
+        ? Math.max(defaultLimit, PLAYGROUND_TIMEOUT_MS)
+        : defaultLimit;
+
     const controller = new AbortController();
     // Handlers that know how to cancel (an outbound fetch with a signal, an
     // abortable SDK call) read this and stop as soon as the deadline passes.

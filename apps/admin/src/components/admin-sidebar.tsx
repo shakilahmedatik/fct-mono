@@ -1,5 +1,6 @@
 "use client";
 
+import { hasPermission, type PermissionRequest } from "@repo/shared-types/permissions";
 import {
   Badge,
   Button,
@@ -16,6 +17,7 @@ import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import { appUrl, webUrl } from "../lib/config";
 import { initialsFor, useProfile } from "../lib/use-profile";
+import { SignOutButton } from "./sign-out-button";
 
 export function AdminSidebar() {
   const pathname = usePathname();
@@ -39,32 +41,48 @@ export function AdminSidebar() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [mobileOpen]);
 
-  const navLinks = [
+  const allNavLinks: Array<{
+    href: string;
+    label: string;
+    icon: React.ReactNode;
+    active: boolean;
+    permission: PermissionRequest;
+  }> = [
     {
       href: "/dashboard",
       label: "Overview",
       icon: <Activity className="h-4 w-4" />,
       active: pathname === "/dashboard" || pathname === "/",
+      permission: { dashboard: ["read"] },
     },
     {
       href: "/users",
       label: "Users & Roles",
       icon: <Users className="h-4 w-4" />,
       active: pathname.startsWith("/users"),
+      permission: { user: ["list"] },
     },
     {
       href: "/digests",
       label: "Pipeline Log",
       icon: <Radio className="h-4 w-4" />,
       active: pathname.startsWith("/digests"),
+      permission: { digest: ["read"] },
     },
     {
       href: "/playground",
       label: "AI Playground",
       icon: <FlaskConical className="h-4 w-4" />,
       active: pathname.startsWith("/playground"),
+      permission: { playground: ["use"] },
     },
   ];
+
+  // Hide sections the role cannot open. Cosmetic only: each section's server
+  // layout and the API enforce the same permission matrix.
+  const navLinks = allNavLinks.filter((item) =>
+    profile ? hasPermission(profile.role, item.permission) : true,
+  );
 
   const handleNavigate = (href: string) => {
     setMobileOpen(false);
@@ -125,6 +143,8 @@ export function AdminSidebar() {
         <span className="text-xs text-muted-foreground font-medium">Theme</span>
         <ThemeToggle variant="segmented" className="w-full" />
       </div>
+
+      <SignOutButton />
 
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1 text-xs">
         <a

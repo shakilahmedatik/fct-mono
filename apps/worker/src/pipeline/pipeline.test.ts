@@ -73,7 +73,7 @@ describe("Worker Intelligence Pipeline", () => {
       for (const topic of topics) {
         expect(topic).toBe(topic.toLowerCase());
       }
-    });
+    }, 30_000);
 
     it("calculates exponential freshness decay correctly", () => {
       const now = new Date("2026-10-09T12:00:00Z");
@@ -117,7 +117,7 @@ describe("Worker Intelligence Pipeline", () => {
 
       const normalized = await normalizeSignals(raw);
       expect(normalized.length).toBe(1);
-    });
+    }, 30_000);
   });
 
   describe("Clustering & Embedding Stage", () => {

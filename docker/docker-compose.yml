@@ -25,6 +25,31 @@ services:
       timeout: 5s
       retries: 5
 
+  # ─── Database Migrator (runs once, then exits) ──────────────────────────────
+  migrator:
+    image: oven/bun:1.3.13
+    container_name: firstcup-migrator
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/first_cup_tech
+      NODE_ENV: development
+      SEED_IF_EMPTY: "true"
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@firstcup.tech}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-Admin123456!}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-System Administrator}
+    volumes:
+      - ..:/app
+    working_dir: /app
+    entrypoint: >
+      /bin/sh -c "
+        set -e;
+        test -d packages/db/node_modules || bun install --filter @repo/db;
+        bun run --cwd packages/db src/migrate.ts;
+      "
+
   # ─── Valkey (Redis-compatible) ────────────────────────────────────────────────
   valkey:
     image: valkey/valkey:8-alpine
@@ -87,7 +112,29 @@ services:
         echo 'Bucket first-cup-tech-audio is ready (private).';
       "
 
+  # ─── Mailpit (Local Email Testing) ──────────────────────────────────────────
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: firstcup-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025" # SMTP server
+      - "127.0.0.1:8025:8025" # Web UI & REST API
+    environment:
+      MP_MAX_MESSAGES: 5000
+      MP_DATABASE: /data/mailpit.db
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    volumes:
+      - mailpit_data:/data
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
 volumes:
   postgres_data:
   valkey_data:
   rustfs_data:
+  mailpit_data:

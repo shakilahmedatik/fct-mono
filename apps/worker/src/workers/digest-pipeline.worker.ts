@@ -1,4 +1,9 @@
-import { type AIProviderConfig, aiConfigStorage } from "@repo/pipeline";
+import {
+  type AIProviderConfig,
+  type AIProviderId,
+  aiConfigStorage,
+  getAIConfigForProvider,
+} from "@repo/pipeline";
 import { type Job, Worker } from "bullmq";
 import { recordPipelineRun } from "../lib/health";
 import { workerLogger } from "../lib/logger";
@@ -47,9 +52,23 @@ export function createDigestPipelineWorker() {
           userId: job.data.userId,
         });
 
-      const report = job.data.aiConfig
-        ? await aiConfigStorage.run(job.data.aiConfig, run)
-        : await run();
+      // Re-hydrate the provider's API key from the worker environment.
+      // Jobs enqueued from the playground omit `apiKey` to avoid storing secrets in Redis.
+      let aiConfig = job.data.aiConfig;
+      if (aiConfig && !aiConfig.apiKey && aiConfig.id) {
+        try {
+          const resolved = await getAIConfigForProvider(aiConfig.id as AIProviderId);
+          aiConfig = {
+            ...resolved,
+            ...aiConfig,
+            apiKey: resolved.apiKey,
+          };
+        } catch {
+          // Fall back to aiConfig as-is if resolution fails
+        }
+      }
+
+      const report = aiConfig ? await aiConfigStorage.run(aiConfig, run) : await run();
 
       if (!report.success) {
         throw new Error(`Pipeline execution failed: ${report.errors.join("; ")}`);

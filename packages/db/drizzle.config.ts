@@ -1,4 +1,4 @@
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
 import { defineConfig } from "drizzle-kit";
@@ -18,7 +18,8 @@ export default defineConfig({
   // root and failed with "No schema files found". Resolve both paths against
   // this file's own directory so the command works from anywhere.
   schema: resolve(__dirname, "./src/schema/index.ts"),
-  out: resolve(__dirname, "./drizzle/migrations"),
+  out:
+    relative(process.cwd(), resolve(__dirname, "./drizzle/migrations")) || "./drizzle/migrations",
   dialect: "postgresql",
   dbCredentials: {
     url: process.env.DATABASE_URL ?? "",

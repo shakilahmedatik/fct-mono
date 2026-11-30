@@ -19,6 +19,13 @@ export const apiEnvSchema = z.object({
   TELEGRAM_BOT_USERNAME: z.string().optional(),
   PADDLE_API_KEY: z.string().optional(),
   PADDLE_WEBHOOK_SECRET: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_FROM: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
+  MAILPIT_HOST: z.string().optional(),
+  MAILPIT_SMTP_PORT: z.coerce.number().optional(),
+  MAILPIT_WEB_PORT: z.coerce.number().optional(),
+  MAILPIT_HTTP_URL: z.string().url().optional(),
   SENTRY_DSN: z.string().optional(),
   LOG_LEVEL: logLevelSchema,
   // Request guards — read by apps/api/src/middleware/*.

@@ -1,14 +1,19 @@
 "use client";
 
 import { createApiClient } from "@repo/api-client";
+import { hasPermission, isRole, type Role } from "@repo/shared-types/permissions";
 import { Button, Card } from "@repo/ui";
 import * as React from "react";
+import { useProfile } from "../../../lib/use-profile";
 import { UserManageDialog } from "./components/user-manage-dialog";
 import { UsersFilterBar } from "./components/users-filter-bar";
 import { UsersTable } from "./components/users-table";
 import { type AdminUserRow, API_ROLE_VALUES, PAGE_SIZE } from "./types";
 
 export default function AdminUsersPage() {
+  const { profile } = useProfile();
+  const canSetRole = hasPermission(profile?.role, { user: ["set-role"] });
+  const canBan = hasPermission(profile?.role, { user: ["ban"] });
   const [users, setUsers] = React.useState<AdminUserRow[]>([]);
   const [total, setTotal] = React.useState<number | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -21,6 +26,7 @@ export default function AdminUsersPage() {
   // Modal State
   const [isModalOpen, setIsModalOpen] = React.useState(false);
   const [selectedUser, setSelectedUser] = React.useState<AdminUserRow | null>(null);
+  const [modalRole, setModalRole] = React.useState<Role>("user");
   const [modalBanned, setModalBanned] = React.useState(false);
   const [modalBanReason, setModalBanReason] = React.useState("");
   const [isSaving, setIsSaving] = React.useState(false);
@@ -41,7 +47,7 @@ export default function AdminUsersPage() {
         limit: number;
         offset: number;
         q?: string;
-        role?: "user" | "admin";
+        role?: Role;
         banned?: "true" | "false";
       } = { limit: PAGE_SIZE, offset };
 
@@ -103,38 +109,59 @@ export default function AdminUsersPage() {
   // Open Edit Modal
   const handleOpenEdit = (user: AdminUserRow) => {
     setSelectedUser(user);
+    setModalRole(isRole(user.role) ? user.role : "user");
     setModalBanned(user.banned);
     setModalBanReason(user.banReason || "");
     setModalFeedback(null);
     setIsModalOpen(true);
   };
 
-  // Save Modal Changes — only the suspension state is persisted.
+  // Save Modal Changes — persists role assignment and/or suspension state.
   const handleSaveModal = async () => {
     if (!selectedUser) return;
     setIsSaving(true);
     setModalFeedback(null);
     try {
       const client = createApiClient();
-      const res = await client.admin.users[":id"].ban.$post({
-        param: { id: selectedUser.id },
-        json: {
-          banned: modalBanned,
-          banReason: modalBanned ? modalBanReason || "Administrative action" : undefined,
-        },
-      });
 
-      if (!res.ok) {
-        const errorData = (await res.json().catch(() => null)) as unknown as {
-          error?: string;
-        } | null;
-        setModalFeedback({
-          type: "destructive",
-          message:
-            errorData?.error ??
-            `The change was not saved (HTTP ${res.status}). The account is unchanged.`,
+      if (canSetRole && modalRole !== selectedUser.role) {
+        const roleRes = await client.admin.users[":id"].role.$post({
+          param: { id: selectedUser.id },
+          json: { role: modalRole },
         });
-        return;
+        if (!roleRes.ok) {
+          const errorData = (await roleRes.json().catch(() => null)) as { error?: string } | null;
+          setModalFeedback({
+            type: "destructive",
+            message:
+              errorData?.error ??
+              `Role update failed (HTTP ${roleRes.status}). The account is unchanged.`,
+          });
+          return;
+        }
+      }
+
+      if (
+        canBan &&
+        (modalBanned !== selectedUser.banned ||
+          (modalBanned && modalBanReason !== (selectedUser.banReason || "")))
+      ) {
+        const res = await client.admin.users[":id"].ban.$post({
+          param: { id: selectedUser.id },
+          json: {
+            banned: modalBanned,
+            banReason: modalBanned ? modalBanReason || "Administrative action" : undefined,
+          },
+        });
+
+        if (!res.ok) {
+          const errorData = (await res.json().catch(() => null)) as { error?: string } | null;
+          setModalFeedback({
+            type: "destructive",
+            message: errorData?.error ?? `Suspension update failed (HTTP ${res.status}).`,
+          });
+          return;
+        }
       }
 
       setUsers((prev) =>
@@ -142,12 +169,14 @@ export default function AdminUsersPage() {
           u.id === selectedUser.id
             ? {
                 ...u,
+                role: modalRole,
                 banned: modalBanned,
                 banReason: modalBanned ? modalBanReason : null,
               }
             : u,
         ),
       );
+      setSelectedUser((prev) => (prev ? { ...prev, role: modalRole, banned: modalBanned } : prev));
       setModalFeedback({
         type: "success",
         message: `User ${selectedUser.name} updated successfully.`,
@@ -305,6 +334,10 @@ export default function AdminUsersPage() {
         open={isModalOpen}
         onOpenChange={setIsModalOpen}
         user={selectedUser}
+        role={modalRole}
+        onRoleChange={setModalRole}
+        canSetRole={canSetRole}
+        canBan={canBan}
         banned={modalBanned}
         onBannedChange={setModalBanned}
         banReason={modalBanReason}

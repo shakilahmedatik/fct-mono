@@ -502,7 +502,13 @@ export function usePipeline() {
   }
 
   async function runIngest(sid: string) {
-    const enabledOverrides = sources.map((s) => ({ id: s.id, enabled: s.enabled }));
+    const enabledOverrides = sources.map((s) => ({
+      id: s.id,
+      enabled: s.enabled,
+      ...(s.config ? { config: s.config } : {}),
+      ...(s.categories ? { categories: s.categories } : {}),
+      ...(s.name ? { name: s.name } : {}),
+    }));
     return apiPost(
       "/tier1/ingest",
       { sessionId: sid, sourceOverrides: enabledOverrides },

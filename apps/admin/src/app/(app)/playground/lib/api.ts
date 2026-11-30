@@ -33,9 +33,21 @@ interface ExportResponse {
   tier3_email: { html: string } | null;
 }
 
+async function safeJson<T = unknown>(res: Response): Promise<T | null> {
+  try {
+    const text = await res.text();
+    return text ? (JSON.parse(text) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createNewSession(): Promise<string> {
   const res = await fetch(`${API_BASE}/admin/playground/session/create`, { method: "POST" });
-  const data = await res.json();
+  const data = await safeJson<{ sessionId?: string }>(res);
+  if (!res.ok || !data?.sessionId) {
+    throw new Error(`Failed to create session: HTTP ${res.status}`);
+  }
   return data.sessionId;
 }
 
@@ -44,8 +56,10 @@ export async function listPastSessions(): Promise<
 > {
   try {
     const res = await fetch(`${API_BASE}/admin/playground/sessions`);
-    const data = await res.json();
-    return data.sessions || [];
+    const data = await safeJson<{
+      sessions?: { sessionId: string; lastActivity: string | null }[];
+    }>(res);
+    return data?.sessions || [];
   } catch {
     return [];
   }
@@ -57,7 +71,12 @@ export async function getSessionStatus(sessionId: string): Promise<{
   lastActivity: string | null;
 }> {
   const res = await fetch(`${API_BASE}/admin/playground/session/${sessionId}/status`);
-  return res.json();
+  const data = await safeJson<{
+    sessionId: string;
+    cachedSteps: string[];
+    lastActivity: string | null;
+  }>(res);
+  return data || { sessionId, cachedSteps: [], lastActivity: null };
 }
 
 export async function clearSession(sessionId: string): Promise<void> {
@@ -74,7 +93,22 @@ export async function loadSources(): Promise<{
   audioStatuses?: AudioProviderStatus[];
 }> {
   const res = await fetch(`${API_BASE}/admin/playground/sources`);
-  return res.json();
+  const data = await safeJson<{
+    sources: unknown[];
+    categories: string[];
+    audioProviders: unknown[];
+    aiSettings?: AISettings;
+    aiProviders?: AIProviderStatus[];
+    audioSettings?: AudioSettings;
+    audioStatuses?: AudioProviderStatus[];
+  }>(res);
+  return (
+    data || {
+      sources: [],
+      categories: [],
+      audioProviders: [],
+    }
+  );
 }
 
 export async function loadQueueStatuses(signal?: AbortSignal): Promise<
@@ -130,7 +164,7 @@ export async function retryQueueJob(queueName: string, jobId: string): Promise<b
 export async function exportSession(sessionId: string): Promise<ExportResponse | null> {
   try {
     const res = await fetch(`${API_BASE}/admin/playground/export/${sessionId}`);
-    return res.json();
+    return await safeJson<ExportResponse>(res);
   } catch {
     return null;
   }
@@ -174,7 +208,23 @@ export async function apiPost<T = Record<string, unknown>>(
     headers,
     body: JSON.stringify({ sessionId: body.sessionId ?? "", ...body }),
   });
-  return res.json();
+
+  const text = await res.text();
+  let data: Record<string, unknown> | null = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Non-JSON response (e.g. proxy 500/504 plain text "Internal Server Error")
+  }
+
+  if (!res.ok) {
+    const errorMsg =
+      (data as { error?: string })?.error ||
+      (text.trim() ? text.trim() : `HTTP ${res.status} ${res.statusText}`);
+    return { success: false, error: errorMsg } as unknown as T;
+  }
+
+  return (data ?? {}) as T;
 }
 
 /**

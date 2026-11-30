@@ -65,6 +65,7 @@ export function UsersFilterBar({
           >
             <SelectOption value="all">All Roles</SelectOption>
             <SelectOption value="admin">Admin</SelectOption>
+            <SelectOption value="support">Support</SelectOption>
             <SelectOption value="subscriber">Subscriber</SelectOption>
             <SelectOption value="trial">Trial</SelectOption>
           </Select>

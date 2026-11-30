@@ -103,6 +103,21 @@ export function bodyLimit(maxBytes = DEFAULT_MAX_BYTES) {
       }
 
       (c.req.bodyCache as unknown as PendingBodyCache).arrayBuffer = Promise.resolve(read.buffer);
+
+      // Reconstruct c.req.raw with the buffered body so that handlers that
+      // consume c.req.raw directly (such as Better Auth's `auth.handler(c.req.raw)`)
+      // receive a fresh, unconsumed stream rather than a locked or disturbed one.
+      try {
+        const raw = c.req.raw;
+        c.req.raw = new Request(raw.url, {
+          method: raw.method,
+          headers: raw.headers,
+          body: read.buffer,
+          duplex: "half",
+        } as RequestInit);
+      } catch {
+        // Fall back gracefully if Request constructor behaves differently
+      }
     }
 
     await next();

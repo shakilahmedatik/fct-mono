@@ -6,10 +6,9 @@
  * code without creating an import cycle. It performs a plain `fetch` against
  * the API's authenticated `GET /user/me` route.
  *
- * The browser is the authority here: the session cookie is an httpOnly cookie
- * scoped to the API origin, so only the browser can attach it reliably. That
- * makes this the check that actually works when the Next.js server sits on a
- * different origin and cannot see the cookie at all.
+ * With the same-origin proxy (see `apiUrl`) the session cookie belongs to the
+ * app's host, so both the Next.js server (forwarding the cookie) and the
+ * browser can use this probe.
  */
 
 /** The subset of the signed-in user the apps render. */
@@ -40,10 +39,8 @@ export const SESSION_COOKIE_NAMES = [
 /**
  * Build a `Cookie` header from whichever session cookies a store exposes.
  *
- * @returns The header value, or `null` when no session cookie is visible. A
- * `null` result means "cannot tell" — never "signed out". Better Auth issues a
- * host-only cookie scoped to the API origin, so a Next.js server on a different
- * subdomain genuinely cannot see it.
+ * @returns The header value, or `null` when no session cookie is present. With
+ * the same-origin proxy that means the visitor is signed out.
  */
 export function buildSessionCookieHeader(
   get: (name: string) => { value: string } | undefined,
@@ -56,14 +53,52 @@ export function buildSessionCookieHeader(
   return parts.length > 0 ? parts.join("; ") : null;
 }
 
+/** The page origin in a browser, `null` on the server. (No DOM lib here.) */
+function browserOrigin(): string | null {
+  const loc = (globalThis as { location?: { origin?: string } }).location;
+  return typeof loc?.origin === "string" && loc.origin !== "null" ? loc.origin : null;
+}
+
 /**
  * Base URL of the API.
+ *
+ * Two deployment shapes are supported:
+ *
+ * - **Same-origin proxy** (console, admin): `NEXT_PUBLIC_API_URL` is a path
+ *   such as `/api`. The Next.js app rewrites `/api/*` to the API, so the
+ *   session cookie belongs to the app's own host and the Next.js server can
+ *   read it. In the browser the path is resolved against the current origin;
+ *   on the server the request goes straight to `API_INTERNAL_URL`.
+ * - **Direct** (marketing site, tests): an absolute URL, used as-is.
  *
  * `NEXT_PUBLIC_*` values are inlined at build time, so this must stay a
  * literal property access.
  */
 export function apiUrl(): string {
-  return (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4000").replace(/\/+$/, "");
+  const configured = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4000").replace(
+    /\/+$/,
+    "",
+  );
+  if (/^https?:\/\//i.test(configured)) return configured;
+
+  const path = configured.startsWith("/") ? configured : `/${configured}`;
+  const origin = browserOrigin();
+  if (origin) return `${origin}${path}`;
+
+  // Server side: skip the app's own rewrite and talk to the API directly.
+  return (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:4000").replace(/\/+$/, "");
+}
+
+/**
+ * Origin Better Auth's client should talk to. It appends its own `/api/auth`
+ * base path, which the same-origin rewrite forwards unchanged.
+ */
+export function authBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4000";
+  if (/^https?:\/\//i.test(configured)) return configured.replace(/\/+$/, "");
+  const origin = browserOrigin();
+  if (origin) return origin;
+  return (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:4000").replace(/\/+$/, "");
 }
 
 /**

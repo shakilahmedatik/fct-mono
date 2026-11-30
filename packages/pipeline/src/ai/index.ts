@@ -57,9 +57,14 @@ function getOpenAIClient(overrideConfig?: AIProviderConfig): OpenAI {
     }).toString();
 
     const isLocal = isLocalBaseUrl(baseURL);
+    const resolvedApiKey =
+      config.apiKey ||
+      (config.id ? resolveApiKey(config.id as AIProviderId) : "") ||
+      (isLocal ? process.env.LLM_API_KEY || "local" : "none");
+
     return new OpenAI({
       baseURL,
-      apiKey: config.apiKey || (isLocal ? "local" : "none"),
+      apiKey: resolvedApiKey,
       defaultHeaders: baseURL.includes("openrouter.ai")
         ? {
             "HTTP-Referer": "https://firstcup.tech",

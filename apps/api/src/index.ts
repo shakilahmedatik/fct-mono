@@ -39,6 +39,10 @@ logger.info(`🚀 First Cup Tech API server listening on http://localhost:${port
 export default {
   port,
   fetch: app.fetch,
+  // Bun defaults idleTimeout to 10-15s if omitted. AI synthesis and audio
+  // generation steps take 30-90s, so allow up to Bun's maximum (255s) and let
+  // the requestTimeout middleware enforce route-specific timeouts.
+  idleTimeout: 255,
 };
 
 export type { AppType } from "./app";

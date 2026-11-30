@@ -2,9 +2,11 @@
 
 import { authClient } from "@repo/api-client";
 import { fetchSessionUser } from "@repo/api-client/session-user";
+import { isBackOfficeRole } from "@repo/shared-types/permissions";
 import {
   Alert,
   AlertDescription,
+  Badge,
   Button,
   Card,
   CardContent,
@@ -15,17 +17,21 @@ import {
   Label,
   ThemeToggle,
 } from "@repo/ui";
-import { ArrowLeft, LogIn, Shield } from "lucide-react";
+import { ArrowLeft, LogIn, Shield, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
-import { webUrl } from "../../lib/config";
+import { DEV_ADMIN_EMAIL, DEV_ADMIN_PASSWORD, webUrl } from "../../lib/config";
 
 export default function AdminLoginPage() {
   const router = useRouter();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [twoFactorPending, setTwoFactorPending] = React.useState(false);
+  const [useBackupCode, setUseBackupCode] = React.useState(false);
+  const [totpCode, setTotpCode] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
+  const [isQuickLoggingIn, setIsQuickLoggingIn] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   /**
@@ -44,14 +50,12 @@ export default function AdminLoginPage() {
   }, []);
 
   // Someone who already has a valid admin session has no business on this page.
-  // This matters because the session cookie is host-only to the API origin, so
-  // the server-side guard cannot make that determination on its own.
   React.useEffect(() => {
     let cancelled = false;
 
     fetchSessionUser().then((user) => {
       if (cancelled || !user) return;
-      if (user.role && user.role !== "admin") return; // signed in, but not an admin
+      if (!isBackOfficeRole(user.role)) return; // signed in, but no back-office role
       router.replace(safeCallbackUrl());
     });
 
@@ -60,33 +64,101 @@ export default function AdminLoginPage() {
     };
   }, [router, safeCallbackUrl]);
 
+  const verifyBackOfficeAndNavigate = async () => {
+    const user = await fetchSessionUser();
+    if (!isBackOfficeRole(user?.role)) {
+      setErrorMsg("Access restricted: Back-office role required.");
+      await authClient.signOut().catch(() => {});
+      setIsLoading(false);
+      return;
+    }
+    router.push(safeCallbackUrl());
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setErrorMsg(null);
 
     try {
+      if (twoFactorPending) {
+        const cleanCode = totpCode.trim();
+        const res = useBackupCode
+          ? await authClient.twoFactor.verifyBackupCode({ code: cleanCode })
+          : await authClient.twoFactor.verifyTotp({ code: cleanCode, trustDevice: true });
+
+        if (res.error) {
+          setErrorMsg(res.error.message || "Invalid verification code.");
+          setIsLoading(false);
+          return;
+        }
+
+        await verifyBackOfficeAndNavigate();
+        return;
+      }
+
       // `authClient` talks to the API's Better Auth handler at `/api/auth`.
       const res = await authClient.signIn.email({ email, password });
       if (res.error) {
-        setErrorMsg(res.error.message || "Invalid credentials.");
+        setErrorMsg(res.error.message || res.error.statusText || "Invalid credentials.");
         setIsLoading(false);
         return;
       }
 
-      // Verify the user is an admin before navigating to protected admin views.
-      const user = await fetchSessionUser();
-      if (user?.role !== "admin") {
-        setErrorMsg("Access restricted: Administrator role required.");
+      if ((res.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+        setTwoFactorPending(true);
         setIsLoading(false);
         return;
       }
 
-      router.push(safeCallbackUrl());
-    } catch {
-      setErrorMsg("An unexpected connection error occurred.");
-    } finally {
+      await verifyBackOfficeAndNavigate();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "An unexpected connection error occurred.");
       setIsLoading(false);
+    }
+  };
+
+  const handleQuickLogin = async () => {
+    setIsLoading(true);
+    setIsQuickLoggingIn(true);
+    setErrorMsg(null);
+    setTwoFactorPending(false);
+    setEmail(DEV_ADMIN_EMAIL);
+    setPassword(DEV_ADMIN_PASSWORD);
+
+    try {
+      const res = await authClient.signIn.email({
+        email: DEV_ADMIN_EMAIL,
+        password: DEV_ADMIN_PASSWORD,
+      });
+
+      if (res.error) {
+        setErrorMsg(
+          res.error.message ||
+            res.error.statusText ||
+            "Dev quick login failed. Ensure the database has been seeded.",
+        );
+        setIsLoading(false);
+        setIsQuickLoggingIn(false);
+        return;
+      }
+
+      if ((res.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+        setTwoFactorPending(true);
+        setIsLoading(false);
+        setIsQuickLoggingIn(false);
+        return;
+      }
+
+      await verifyBackOfficeAndNavigate();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "An unexpected connection error occurred during quick login.",
+      );
+      setIsLoading(false);
+      setIsQuickLoggingIn(false);
     }
   };
 
@@ -112,9 +184,15 @@ export default function AdminLoginPage() {
               <Shield className="h-6 w-6" />
             </div>
           </div>
-          <CardTitle className="text-2xl font-bold tracking-tight">Sign In to Admin</CardTitle>
+          <CardTitle className="text-2xl font-bold tracking-tight">
+            {twoFactorPending ? "Two-Factor Verification" : "Sign In to Admin"}
+          </CardTitle>
           <CardDescription className="text-xs mt-1.5">
-            Platform operations are restricted to authenticated administrators.
+            {twoFactorPending
+              ? useBackupCode
+                ? "Enter one of your single-use recovery backup codes."
+                : "Enter the 6-digit code from your authenticator app."
+              : "Platform operations are restricted to authenticated administrators."}
           </CardDescription>
         </CardHeader>
 
@@ -126,37 +204,117 @@ export default function AdminLoginPage() {
               </Alert>
             )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-email" required>
-                Email
-              </Label>
-              <Input
-                id="admin-email"
-                name="email"
-                type="email"
-                placeholder="admin@firstcup.tech"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
-                required
-              />
-            </div>
+            {process.env.NODE_ENV !== "production" && !twoFactorPending && (
+              <div className="rounded-lg border border-dashed border-emerald-500/40 bg-emerald-500/10 p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                    <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Dev Quick Login
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] uppercase font-mono tracking-wider border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+                  >
+                    Dev Only
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Authenticate instantly using seeded admin credentials (
+                  <span className="font-mono text-foreground font-medium">{DEV_ADMIN_EMAIL}</span>).
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full text-xs font-medium border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 cursor-pointer"
+                  onClick={handleQuickLogin}
+                  disabled={isLoading}
+                  isLoading={isQuickLoggingIn}
+                >
+                  <Zap className="h-3.5 w-3.5 mr-1.5 text-emerald-600 dark:text-emerald-400" />
+                  Quick Login as Admin
+                </Button>
+              </div>
+            )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-password" required>
-                Password
-              </Label>
-              <Input
-                id="admin-password"
-                name="password"
-                type="password"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                required
-              />
-            </div>
+            {twoFactorPending ? (
+              <div className="space-y-2">
+                <Label htmlFor="admin-totp" required>
+                  {useBackupCode ? "Backup Code" : "Authenticator Code"}
+                </Label>
+                <Input
+                  id="admin-totp"
+                  name="code"
+                  type="text"
+                  inputMode={useBackupCode ? "text" : "numeric"}
+                  placeholder={useBackupCode ? "xxxx-xxxx" : "123456"}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  autoComplete="one-time-code"
+                  required
+                />
+                <div className="flex items-center justify-between pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseBackupCode(!useBackupCode);
+                      setTotpCode("");
+                      setErrorMsg(null);
+                    }}
+                    className="text-xs text-accent hover:underline cursor-pointer"
+                  >
+                    {useBackupCode ? "Use authenticator code" : "Use backup code"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTwoFactorPending(false);
+                      setTotpCode("");
+                      setErrorMsg(null);
+                    }}
+                    className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    Back
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="admin-email" required>
+                    Email
+                  </Label>
+                  <Input
+                    id="admin-email"
+                    name="email"
+                    type="email"
+                    placeholder="admin@firstcup.tech"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                    required
+                    suppressHydrationWarning
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="admin-password" required>
+                    Password
+                  </Label>
+                  <Input
+                    id="admin-password"
+                    name="password"
+                    type="password"
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                    required
+                    suppressHydrationWarning
+                  />
+                </div>
+              </>
+            )}
 
             <Button
               type="submit"
@@ -165,7 +323,7 @@ export default function AdminLoginPage() {
               isLoading={isLoading}
             >
               <LogIn className="h-4 w-4" />
-              <span>Sign In</span>
+              <span>{twoFactorPending ? "Verify & Sign In" : "Sign In"}</span>
             </Button>
 
             <p className="text-[11px] text-muted-foreground text-center">

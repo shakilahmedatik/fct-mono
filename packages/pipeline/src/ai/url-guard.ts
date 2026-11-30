@@ -333,6 +333,22 @@ export async function assertSafeHttpUrlAsync(
   options: UrlGuardOptions,
 ): Promise<URL> {
   const url = assertSafeHttpUrl(rawUrl, options);
+
+  // If the static guard already approved the URL through an explicit allowlist
+  // or via the configured environment variable bypass (e.g. a locally hosted
+  // model configured via LLM_BASE_URL), skip DNS resolution so that localhost
+  // resolving to ::1 or 127.0.0.1 is not rejected.
+  if (options.allowlistEnvVar && isAllowlisted(url, options.allowlistEnvVar)) {
+    return url;
+  }
+
+  if (options.configuredUrlEnvVar) {
+    const configured = process.env[options.configuredUrlEnvVar];
+    if (configured && configured.trim().toLowerCase() === rawUrl.trim().toLowerCase()) {
+      return url;
+    }
+  }
+
   const host = normalizeHost(url.hostname);
 
   // An IP literal needs no name resolution: `assertSafeHttpUrl` has already

@@ -6,7 +6,14 @@
  * ends up able to make credentialed cross-origin calls.
  */
 
-const LOCAL_ORIGINS = ["http://localhost:3000", "http://localhost:3001", "http://localhost:3002"];
+const LOCAL_ORIGINS = [
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://localhost:3002",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:3001",
+  "http://127.0.0.1:3002",
+];
 
 const PRODUCTION_ORIGINS = [
   "https://firstcup.tech",

@@ -1,5 +1,6 @@
 import type { AppType } from "@repo/api";
 import { hc } from "hono/client";
+import { apiUrl } from "./session-user";
 
 export * from "./auth";
 export * from "./http";
@@ -51,10 +52,7 @@ export interface ApiClientOptions {
  * if (error) throw error;
  * ```
  */
-export function createApiClient(
-  baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000",
-  options: ApiClientOptions = {},
-) {
+export function createApiClient(baseUrl = apiUrl(), options: ApiClientOptions = {}) {
   const { credentials = "include", headers, fetch: fetchImpl } = options;
 
   return hc<AppType>(baseUrl, {

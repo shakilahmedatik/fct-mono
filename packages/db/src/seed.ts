@@ -1,5 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hashPassword } from "better-auth/crypto";
 import { config } from "dotenv";
 import { drizzle } from "drizzle-orm/postgres-js";
 import pino from "pino";
@@ -81,22 +82,22 @@ function assertSeedIsSafe(connectionString: string): void {
   }
 }
 
-const connectionString = process.env.DATABASE_URL;
+export async function seed(opts?: { connectionString?: string }) {
+  const connectionString = opts?.connectionString || process.env.DATABASE_URL;
 
-if (!connectionString) {
-  fail(
-    "DATABASE_URL is not set. Point it at the database you want to seed " +
-      '(e.g. "postgresql://postgres:postgres@localhost:5432/first_cup_tech") and ' +
-      "re-run. The seed script no longer falls back to a default database.",
-  );
-}
+  if (!connectionString) {
+    fail(
+      "DATABASE_URL is not set. Point it at the database you want to seed " +
+        '(e.g. "postgresql://postgres:postgres@localhost:5432/first_cup_tech") and ' +
+        "re-run. The seed script no longer falls back to a default database.",
+    );
+  }
 
-assertSeedIsSafe(connectionString);
+  assertSeedIsSafe(connectionString);
 
-const sql = postgres(connectionString);
-const db = drizzle(sql, { schema });
+  const sql = postgres(connectionString);
+  const db = drizzle(sql, { schema });
 
-async function seed() {
   logger.info("🌱 Starting First Cup Tech database seed...");
 
   // 1. Clean existing records in reverse dependency order
@@ -120,7 +121,7 @@ async function seed() {
     await tx.delete(schema.systemSettings);
   });
 
-  // 2. Seed Users
+  // 2. Seed Users & Accounts
   // NOTE: the ids below are public knowledge (they live in this repository).
   // Do not treat "usr_admin_01" as an authorisation token — the API must
   // authenticate the caller, never trust a raw user id from a webhook body.
@@ -129,11 +130,27 @@ async function seed() {
   const proUserId = "usr_pro_01";
   const freeUserId = "usr_free_01";
 
+  const adminName = process.env.SEED_ADMIN_NAME || process.env.ADMIN_NAME || "System Administrator";
+  const adminEmail = (
+    process.env.SEED_ADMIN_EMAIL ||
+    process.env.ADMIN_EMAIL ||
+    process.env.NEXT_PUBLIC_DEV_ADMIN_EMAIL ||
+    (process.env.ADMIN_BOOTSTRAP_EMAILS
+      ? process.env.ADMIN_BOOTSTRAP_EMAILS.split(",")[0].trim()
+      : "") ||
+    "admin@firstcup.tech"
+  ).toLowerCase();
+  const adminPassword =
+    process.env.SEED_ADMIN_PASSWORD ||
+    process.env.ADMIN_PASSWORD ||
+    process.env.NEXT_PUBLIC_DEV_ADMIN_PASSWORD ||
+    "Admin123456!";
+
   await db.insert(schema.users).values([
     {
       id: adminId,
-      name: "System Administrator",
-      email: "admin@example.com",
+      name: adminName,
+      email: adminEmail,
       emailVerified: true,
       role: "admin",
       plan: "PRO",
@@ -173,6 +190,38 @@ async function seed() {
       onboardingCompletedAt: new Date(),
     },
   ]);
+
+  logger.info("🔐 Seeding accounts and credentials...");
+  const hashedAdminPassword = await hashPassword(adminPassword);
+  const hashedUserPassword = await hashPassword("User123456!");
+
+  await db.insert(schema.accounts).values([
+    {
+      id: "acc_admin_01",
+      accountId: adminId,
+      providerId: "credential",
+      userId: adminId,
+      password: hashedAdminPassword,
+    },
+    {
+      id: "acc_pro_01",
+      accountId: proUserId,
+      providerId: "credential",
+      userId: proUserId,
+      password: hashedUserPassword,
+    },
+    {
+      id: "acc_free_01",
+      accountId: freeUserId,
+      providerId: "credential",
+      userId: freeUserId,
+      password: hashedUserPassword,
+    },
+  ]);
+  logger.info(
+    { email: adminEmail, name: adminName },
+    "👤 Seeded admin user and credential account",
+  );
 
   // 3. Seed User Preferences
   logger.info("⚙️  Seeding user preferences...");
@@ -499,7 +548,9 @@ async function seed() {
   await sql.end();
 }
 
-seed().catch((err) => {
-  logger.error({ err }, "❌ Seed failed:");
-  process.exit(1);
-});
+if (import.meta.main) {
+  seed().catch((err) => {
+    logger.error({ err }, "❌ Seed failed:");
+    process.exit(1);
+  });
+}

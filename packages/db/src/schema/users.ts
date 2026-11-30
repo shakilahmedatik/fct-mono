@@ -27,6 +27,7 @@ export const users = pgTable(
     banned: boolean("banned").default(false).notNull(),
     banReason: text("ban_reason"),
     banExpires: timestamp("ban_expires", { withTimezone: true }),
+    twoFactorEnabled: boolean("two_factor_enabled").default(false).notNull(),
 
     // Subscription & Profile
     // `plan` defaults to FREE: new accounts must start on the free tier so the
@@ -105,6 +106,25 @@ export const accounts = pgTable(
   (table) => [
     index("account_user_id_idx").on(table.userId),
     uniqueIndex("account_provider_account_idx").on(table.providerId, table.accountId),
+  ],
+);
+
+export const twoFactors = pgTable(
+  "two_factor",
+  {
+    id: text("id").primaryKey(),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    verified: boolean("verified").default(true).notNull(),
+    failedVerificationCount: integer("failed_verification_count").default(0).notNull(),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  },
+  (table) => [
+    index("two_factor_user_id_idx").on(table.userId),
+    index("two_factor_secret_idx").on(table.secret),
   ],
 );
 

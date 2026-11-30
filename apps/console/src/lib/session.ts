@@ -10,44 +10,31 @@ import { cache } from "react";
 /**
  * Server-side session guard for the console app.
  *
- * The API and this app are different origins. Better Auth issues an httpOnly
- * cookie scoped to the API origin, so this server only sees it when the
- * deployment shares a cookie domain (`COOKIE_DOMAIN`). That makes this check an
- * *optimisation* in front of the render, not the authority:
+ * The browser talks to the API through this app's `/api/*` rewrite (see
+ * `next.config.ts`), so Better Auth's session cookie belongs to this host and
+ * is always visible here. This check is therefore authoritative for page
+ * rendering: no session, no protected markup.
  *
- * - Cookie visible here → an expired, revoked or banned session is rejected
- *   before any protected markup is produced.
- * - Cookie not visible → we cannot conclude anything, so this module does NOT
- *   eject the user. `<SessionGate>` re-checks in the browser, where the cookie
- *   always is available.
- *
- * The API's `authGuard` remains the real security boundary.
+ * The API's `authGuard` remains the boundary for the data itself.
  */
 export const getSession = cache(async (): Promise<SessionUser | null> => {
   // `cookies()` is async in Next.js 15+.
   const cookieStore = await cookies();
   const cookieHeader = buildSessionCookieHeader((name) => cookieStore.get(name));
   if (!cookieHeader) return null;
-
-  // An unreachable API must not lock the user out on a transient failure.
   return fetchSessionUser({ cookie: cookieHeader });
 });
 
 /**
  * Guard the authenticated area of the console.
  *
- * @returns The resolved session, or `null` when it could not be determined on
- * this server and the client gate will handle it.
+ * @returns The signed-in user. Redirects to `/login` otherwise.
  */
-export async function requireSession(): Promise<SessionUser | null> {
+export async function requireSession(): Promise<SessionUser> {
   const session = await getSession();
   if (session) return session;
 
   const cookieStore = await cookies();
-  const visible = buildSessionCookieHeader((name) => cookieStore.get(name));
-  if (visible) {
-    redirect("/login?reason=session-expired");
-  }
-
-  return null;
+  const hadCookie = buildSessionCookieHeader((name) => cookieStore.get(name)) !== null;
+  redirect(hadCookie ? "/login?reason=session-expired" : "/login");
 }

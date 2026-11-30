@@ -39,3 +39,11 @@ export function webUrl(path: string): string {
 export function adminUrl(path: string): string {
   return joinUrl(ADMIN_URL, path);
 }
+
+/** Seeded test user credentials for dev-mode instant login. */
+export const DEV_PRO_USER_EMAIL =
+  process.env.NEXT_PUBLIC_DEV_PRO_USER_EMAIL ?? "pro.user@example.com";
+export const DEV_FREE_USER_EMAIL =
+  process.env.NEXT_PUBLIC_DEV_FREE_USER_EMAIL ?? "free.user@example.com";
+export const DEV_USER_PASSWORD =
+  process.env.NEXT_PUBLIC_DEV_USER_PASSWORD ?? "User123456!";

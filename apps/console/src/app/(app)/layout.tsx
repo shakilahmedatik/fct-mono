@@ -1,25 +1,22 @@
-import { fetchSessionUser } from "@repo/api-client/session-user";
-import { SessionGate } from "@repo/ui";
+import { ConsoleSessionGate } from "../../components/console-session-gate";
 import { ConsoleShell } from "../../components/console-shell";
 import { requireSession } from "../../lib/session";
 
 /**
  * Layout for every authenticated console route.
  *
- * Two independent layers guard this subtree:
- *
- * 1. `requireSession()` runs on the server. When the session cookie is visible
- *    to this server it rejects an expired or revoked session before any
- *    protected markup is produced.
- * 2. `<SessionGate>` re-checks in the browser, which is the only place the
- *    host-only API cookie is always available.
+ * 1. `requireSession()` runs on the server and is authoritative: the session
+ *    cookie is first-party to this app (same-origin `/api` rewrite), so an
+ *    anonymous or expired request never receives protected markup.
+ * 2. `<ConsoleSessionGate>` only catches a session that expires while a tab stays
+ *    open, and bounces the user back to sign-in.
  */
 export default async function ConsoleAppLayout({ children }: { children: React.ReactNode }) {
   await requireSession();
 
   return (
-    <SessionGate probe={fetchSessionUser}>
+    <ConsoleSessionGate>
       <ConsoleShell>{children}</ConsoleShell>
-    </SessionGate>
+    </ConsoleSessionGate>
   );
 }

@@ -1,3 +1,4 @@
+import "./load-env";
 import { workerLogger } from "./lib/logger";
 import { redisConnection } from "./lib/redis";
 import { runAutonomousPipeline } from "./pipeline/orchestrator";

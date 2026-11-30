@@ -102,7 +102,7 @@ export function saveAISettings(updates: Partial<AISettings>): AISettings {
  * Resolve the API key for a provider from the server environment.
  * Never taken from request input.
  */
-function resolveApiKey(providerId: AIProviderId): string {
+export function resolveApiKey(providerId: AIProviderId): string {
   switch (providerId) {
     case "local":
       return process.env.LLM_API_KEY || "local";
@@ -155,7 +155,7 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
       activeModel:
         settings.activeProvider === "local" && settings.model
           ? settings.model
-          : process.env.LLM_MODEL || "fct",
+          : process.env.LLM_MODEL || "hcnsec/auto",
       baseURL: process.env.LLM_BASE_URL || "http://localhost:20128/v1",
       missingRequirements: localMissing,
     },

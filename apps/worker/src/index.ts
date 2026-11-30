@@ -1,3 +1,4 @@
+import "./load-env";
 import { parseEnv } from "@repo/shared-types/env";
 import { setupJobSchedulers } from "./cron/schedulers";
 import { getReadinessChecks, registerHealthWorkers } from "./lib/health";

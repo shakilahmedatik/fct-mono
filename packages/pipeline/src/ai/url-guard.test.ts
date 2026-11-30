@@ -155,7 +155,7 @@ describe("assertSafeHttpUrlAsync", () => {
     );
   });
 
-  it("keeps the configuredUrlEnvVar bypass for a locally hosted model", () => {
+  it("keeps the configuredUrlEnvVar bypass for a locally hosted model", async () => {
     process.env.TEST_LOCAL_LLM_URL = "http://localhost:20128/v1";
     try {
       expect(() =>
@@ -164,14 +164,28 @@ describe("assertSafeHttpUrlAsync", () => {
           configuredUrlEnvVar: "TEST_LOCAL_LLM_URL",
         }),
       ).not.toThrow();
+
+      await expect(
+        assertSafeHttpUrlAsync("http://localhost:20128/v1", {
+          ...GUARD,
+          configuredUrlEnvVar: "TEST_LOCAL_LLM_URL",
+        }),
+      ).resolves.toBeDefined();
+
       // A different loopback URL is still refused.
       rejects("http://localhost:20129/v1");
+      await expect(
+        assertSafeHttpUrlAsync("http://localhost:20129/v1", {
+          ...GUARD,
+          configuredUrlEnvVar: "TEST_LOCAL_LLM_URL",
+        }),
+      ).rejects.toThrow();
     } finally {
       delete process.env.TEST_LOCAL_LLM_URL;
     }
   });
 
-  it("keeps the host allowlist bypass", () => {
+  it("keeps the host allowlist bypass", async () => {
     process.env.TEST_URL_ALLOWLIST = "internal.example.com";
     try {
       expect(() =>
@@ -180,6 +194,13 @@ describe("assertSafeHttpUrlAsync", () => {
           context: "test URL",
         }),
       ).not.toThrow();
+
+      await expect(
+        assertSafeHttpUrlAsync("https://internal.example.com/feed", {
+          allowlistEnvVar: "TEST_URL_ALLOWLIST",
+          context: "test URL",
+        }),
+      ).resolves.toBeDefined();
     } finally {
       delete process.env.TEST_URL_ALLOWLIST;
     }

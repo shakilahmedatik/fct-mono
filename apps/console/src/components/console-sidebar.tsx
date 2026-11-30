@@ -19,6 +19,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Shield,
   Sliders,
   X,
 } from "lucide-react";
@@ -71,6 +72,12 @@ export function ConsoleSidebar() {
       icon: <CreditCard className="h-4 w-4" />,
       active: pathname.startsWith("/billing"),
       badge: <Badge variant="success">{planLabel}</Badge>,
+    },
+    {
+      href: "/security",
+      label: "Security & Sessions",
+      icon: <Shield className="h-4 w-4" />,
+      active: pathname.startsWith("/security"),
     },
   ];
 

@@ -140,13 +140,23 @@ function isTruthyEnv(value: string | undefined): boolean {
   return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
 }
 
+function parseEmailSender(raw: string): { email: string; name?: string } {
+  const match = raw.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) {
+    const name = match[1].trim().replace(/^["']|["']$/g, "");
+    return { name: name || undefined, email: match[2].trim() };
+  }
+  return { email: raw.trim() };
+}
+
 function assertEmailConfigured(): void {
   if (isMockMode()) return;
+  if (process.env.MAILPIT_HTTP_URL && process.env.NODE_ENV !== "production") return;
 
   const key = process.env.RESEND_API_KEY;
   if (!key || key.includes("your-") || key.trim().length === 0) {
     throw new Error(
-      "Resend API key is not configured (RESEND_API_KEY). Set DELIVERY_MOCK=true to send mock deliveries in development.",
+      "Resend API key is not configured (RESEND_API_KEY). Set DELIVERY_MOCK=true to send mock deliveries in development, or configure MAILPIT_HTTP_URL.",
     );
   }
 }
@@ -331,6 +341,9 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
   readonly channel = "email" as const;
 
   get isConfigured(): boolean {
+    if (process.env.MAILPIT_HTTP_URL && process.env.NODE_ENV !== "production") {
+      return true;
+    }
     const key = process.env.RESEND_API_KEY;
     return Boolean(key && !key.includes("your-") && key.trim().length > 0);
   }
@@ -359,15 +372,72 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
       };
     }
 
+    const subject = payload.title || "First Cup Tech — Morning Executive Brief";
+    const greeting =
+      payload.caption ||
+      `Good morning ${payload.recipientName || ""}. Here is your tech intelligence briefing for today:`;
+
+    const { html, text } = renderEmailTemplate(subject, greeting, payload.items, null);
+
+    const mailpitUrl = process.env.MAILPIT_HTTP_URL;
+    if (mailpitUrl && process.env.NODE_ENV !== "production") {
+      try {
+        const fromParsed = parseEmailSender(this.sender);
+        const res = await fetch(`${mailpitUrl.replace(/\/+$/, "")}/api/v1/send`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            From: { Name: fromParsed.name, Email: fromParsed.email },
+            To: [{ Email: recipientEmail, Name: payload.recipientName || undefined }],
+            Subject: subject,
+            Text: text,
+            HTML: html,
+          }),
+          signal: AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          workerLogger.error({ status: res.status, error: errText }, "[email] Mailpit send error");
+          return {
+            success: false,
+            channel: "email",
+            errorMessage: `Mailpit HTTP error ${res.status}: ${errText}`,
+            errorCode: "NETWORK_ERROR",
+            isPermanentFailure: false,
+            deliveredAs: "text_only",
+          };
+        }
+
+        const data = (await res.json().catch(() => ({}))) as { ID?: string };
+        workerLogger.info(
+          { recipientEmail, emailId: data.ID },
+          "[email:mailpit] Text briefing email sent successfully via Mailpit",
+        );
+        return {
+          success: true,
+          messageId: data.ID || `mailpit-${Date.now()}`,
+          channel: "email",
+          deliveredAs: "text_only",
+        };
+      } catch (err) {
+        const sanitizedMsg = sanitizeEmailLog(
+          err instanceof Error ? err.message : "Unknown Mailpit dispatch error",
+        );
+        workerLogger.error({ error: sanitizedMsg }, "[email:mailpit:exception]");
+        return {
+          success: false,
+          channel: "email",
+          errorMessage: sanitizedMsg,
+          errorCode: "NETWORK_ERROR",
+          isPermanentFailure: false,
+          deliveredAs: "text_only",
+        };
+      }
+    }
+
     try {
       const resend = new Resend(process.env.RESEND_API_KEY);
-      const subject = payload.title || "First Cup Tech — Morning Executive Brief";
-      const greeting =
-        payload.caption ||
-        `Good morning ${payload.recipientName || ""}. Here is your tech intelligence briefing for today:`;
-
-      const { html, text } = renderEmailTemplate(subject, greeting, payload.items, null);
-
       const { data, error } = await resend.emails.send(
         {
           from: this.sender,
@@ -439,22 +509,79 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
       };
     }
 
+    const subject = payload.title || "First Cup Tech — Morning Audio Brief & Digest";
+    const greeting =
+      payload.caption ||
+      `Good morning ${payload.recipientName || ""}. Your audio briefing and top industry signals are ready:`;
+
+    const { html, text } = renderEmailTemplate(
+      subject,
+      greeting,
+      payload.items,
+      payload.audioUrl,
+      payload.durationSec,
+      payload.unsubscribeUrl,
+    );
+
+    const mailpitUrl = process.env.MAILPIT_HTTP_URL;
+    if (mailpitUrl && process.env.NODE_ENV !== "production") {
+      try {
+        const fromParsed = parseEmailSender(this.sender);
+        const res = await fetch(`${mailpitUrl.replace(/\/+$/, "")}/api/v1/send`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            From: { Name: fromParsed.name, Email: fromParsed.email },
+            To: [{ Email: recipientEmail, Name: payload.recipientName || undefined }],
+            Subject: subject,
+            Text: text,
+            HTML: html,
+          }),
+          signal: AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          workerLogger.error({ status: res.status, error: errText }, "[email] Mailpit send error");
+          return {
+            success: false,
+            channel: "email",
+            errorMessage: `Mailpit HTTP error ${res.status}: ${errText}`,
+            errorCode: "NETWORK_ERROR",
+            isPermanentFailure: false,
+            deliveredAs: payload.audioUrl ? "audio" : "text_only",
+          };
+        }
+
+        const data = (await res.json().catch(() => ({}))) as { ID?: string };
+        workerLogger.info(
+          { recipientEmail, emailId: data.ID },
+          "[email:mailpit] Audio briefing email sent successfully via Mailpit",
+        );
+        return {
+          success: true,
+          messageId: data.ID || `mailpit-audio-${Date.now()}`,
+          channel: "email",
+          deliveredAs: payload.audioUrl ? "audio" : "text_only",
+        };
+      } catch (err) {
+        const sanitizedMsg = sanitizeEmailLog(
+          err instanceof Error ? err.message : "Unknown Mailpit dispatch error",
+        );
+        workerLogger.error({ error: sanitizedMsg }, "[email:mailpit:exception]");
+        return {
+          success: false,
+          channel: "email",
+          errorMessage: sanitizedMsg,
+          errorCode: "NETWORK_ERROR",
+          isPermanentFailure: false,
+          deliveredAs: payload.audioUrl ? "audio" : "text_only",
+        };
+      }
+    }
+
     try {
       const resend = new Resend(process.env.RESEND_API_KEY);
-      const subject = payload.title || "First Cup Tech — Morning Audio Brief & Digest";
-      const greeting =
-        payload.caption ||
-        `Good morning ${payload.recipientName || ""}. Your audio briefing and top industry signals are ready:`;
-
-      const { html, text } = renderEmailTemplate(
-        subject,
-        greeting,
-        payload.items,
-        payload.audioUrl,
-        payload.durationSec,
-        payload.unsubscribeUrl,
-      );
-
       const { data, error } = await resend.emails.send(
         {
           from: this.sender,

@@ -13,10 +13,12 @@
     "./enums": "./src/enums.ts",
     "./constants": "./src/constants.ts",
     "./env": "./src/env/index.ts",
-    "./validators": "./src/validators/index.ts"
+    "./validators": "./src/validators/index.ts",
+    "./permissions": "./src/permissions.ts"
   },
   "dependencies": {
-    "zod": "^4.6.5"
+    "zod": "^4.6.5",
+    "better-auth": "^1.7.7"
   },
   "devDependencies": {
     "@repo/config-ts": "workspace:*",

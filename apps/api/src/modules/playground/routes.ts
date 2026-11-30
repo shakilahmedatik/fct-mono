@@ -48,7 +48,7 @@ import { z } from "zod";
 import { audioQueue } from "../../lib/queue-client";
 import { authGuard } from "../../middleware/auth-guard";
 import { logger } from "../../middleware/logger";
-import { roleGuard } from "../../middleware/role-guard";
+import { requirePermission } from "../../middleware/role-guard";
 import type { AppBindings } from "../../types";
 import { cacheClear, cacheGet, cacheSet, getCacheStatus, listAllSessions } from "./cache";
 import { cleanQueue, getAllQueueStatuses, getQueueJobs, retryFailedJob } from "./queue-inspector";
@@ -227,7 +227,7 @@ export const playgroundRouter = new Hono<AppBindings>()
   // matches routes in registration order, so the guard is applied here as
   // well, making the requirement independent of where the router is mounted.
   .use("*", authGuard)
-  .use("*", roleGuard("admin"))
+  .use("*", requirePermission({ playground: ["use"] }))
 
   .use("*", async (c, next) => {
     // `x-ai-provider` may only SELECT a provider that the server already

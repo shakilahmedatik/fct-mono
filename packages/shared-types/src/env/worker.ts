@@ -11,6 +11,10 @@ export const workerEnvSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_BOT_USERNAME: z.string().optional(),
   RESEND_FROM: z.string().optional(),
+  MAILPIT_HOST: z.string().optional(),
+  MAILPIT_SMTP_PORT: z.coerce.number().optional(),
+  MAILPIT_WEB_PORT: z.coerce.number().optional(),
+  MAILPIT_HTTP_URL: z.string().url().optional(),
   // Source crawling / transcription.
   GITHUB_TOKEN: z.string().optional(),
   DEEPGRAM_API_KEY: z.string().optional(),
