@@ -30,15 +30,19 @@ const ELEMENT_PATTERN = new RegExp(
 /** Self-closing / void variants of the same elements (`<script src=…>`). */
 const VOID_ELEMENT_PATTERN = new RegExp(`<(${DANGEROUS_ELEMENTS.join("|")})\\b[^>]*\\/?>`, "gi");
 
-/** `onclick="…"`, `onerror='…'`, `onload=alert(1)` — any inline handler. */
-const EVENT_HANDLER_PATTERN = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+/** `onclick="…"`, `onerror='…'`, `onload=alert(1)` — any inline handler.
+ * The separator class includes `/` because the HTML tokenizer treats a
+ * slash before an attribute name as a separator too (`<img/onerror=…>`
+ * parses as an `onerror` attribute) — requiring whitespace only left a
+ * working XSS bypass in this layer. */
+const EVENT_HANDLER_PATTERN = /[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
 
 /** `href="javascript:…"` and friends, including whitespace obfuscation. */
 const SCRIPT_URL_PATTERN =
-  /\s+(href|src|xlink:href|action|formaction|poster)\s*=\s*(?:"\s*(?:javascript|vbscript|data:text\/html)[^"]*"|'\s*(?:javascript|vbscript|data:text\/html)[^']*'|(?:javascript|vbscript|data:text\/html)[^\s>]*)/gi;
+  /[\s/]+(href|src|xlink:href|action|formaction|poster)\s*=\s*(?:"\s*(?:javascript|vbscript|data:text\/html)[^"]*"|'\s*(?:javascript|vbscript|data:text\/html)[^']*'|(?:javascript|vbscript|data:text\/html)[^\s>]*)/gi;
 
 /** `srcdoc` on an iframe carries a whole nested document. */
-const SRCDOC_PATTERN = /\s+srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const SRCDOC_PATTERN = /[\s/]+srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
 
 /** HTML comments can hide conditional-comment payloads. */
 const COMMENT_PATTERN = /<!--[\s\S]*?-->/g;
