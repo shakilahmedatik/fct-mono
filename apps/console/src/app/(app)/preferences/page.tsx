@@ -12,7 +12,6 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Input,
   Label,
   Select,
   SelectOption,
@@ -104,9 +103,15 @@ const TIMEZONES = [
   { value: "America/Los_Angeles", label: "America/Los_Angeles (PST / PDT - UTC-8)" },
   { value: "Europe/London", label: "Europe/London (GMT / BST - UTC+0/+1)" },
   { value: "Europe/Berlin", label: "Europe/Berlin (CET / CEST - UTC+1/+2)" },
+  { value: "Asia/Dhaka", label: "Asia/Dhaka (BST - UTC+6)" },
   { value: "Asia/Singapore", label: "Asia/Singapore (SGT - UTC+8)" },
   { value: "Asia/Tokyo", label: "Asia/Tokyo (JST - UTC+9)" },
 ];
+
+const DISPATCH_HOURS = Array.from({ length: 24 }, (_, hour) => {
+  const padded = `${String(hour).padStart(2, "0")}:00`;
+  return { value: padded, label: padded };
+});
 
 const CADENCE_OPTIONS: { value: DeliveryCadence; label: string }[] = [
   { value: "daily", label: "Daily (Every Morning)" },
@@ -144,6 +149,15 @@ export default function PreferencesPage() {
   const [emailDigest, setEmailDigest] = React.useState(true);
   const [emailAlerts, setEmailAlerts] = React.useState(true);
   const [telegramId, setTelegramId] = React.useState("");
+  const [channelEnabled, setChannelEnabled] = React.useState(false);
+  const [telegramLink, setTelegramLink] = React.useState<{
+    deepLink: string;
+    botUsername: string;
+    token: string;
+    expiresInSeconds: number;
+  } | null>(null);
+  const [isLinkingTelegram, setIsLinkingTelegram] = React.useState(false);
+  const [telegramLinkError, setTelegramLinkError] = React.useState("");
 
   // Skill level is owned by the account, not by this form: it is loaded from
   // the API and written back unchanged. It used to be hard-coded to
@@ -193,8 +207,7 @@ export default function PreferencesPage() {
             setAudioEnabled(preferences.audioEnabled);
           }
           if (typeof preferences.channelEnabled === "boolean") {
-            // `channelEnabled` is the persisted switch; the chat id itself is
-            // a profile field and is loaded separately below.
+            setChannelEnabled(preferences.channelEnabled);
           }
           if (typeof preferences.deliveryCadence === "string") {
             setDeliveryCadence(preferences.deliveryCadence as DeliveryCadence);
@@ -261,6 +274,28 @@ export default function PreferencesPage() {
     setSaveMessage("");
   };
 
+  const handleGenerateTelegramLink = async () => {
+    setIsLinkingTelegram(true);
+    setTelegramLinkError("");
+    try {
+      const client = createApiClient();
+      const res = await client.user["telegram-link"].$post();
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+        setTelegramLinkError(
+          errData?.error ?? `Could not create Telegram link (HTTP ${res.status}).`,
+        );
+        return;
+      }
+      const data = await res.json();
+      setTelegramLink(data);
+    } catch {
+      setTelegramLinkError("Could not reach the server to create a Telegram link.");
+    } finally {
+      setIsLinkingTelegram(false);
+    }
+  };
+
   const handleSave = async () => {
     setIsSaving(true);
     setSaveStatus("idle");
@@ -269,13 +304,14 @@ export default function PreferencesPage() {
     try {
       const client = createApiClient();
       const parsedHour = Number.parseInt(dispatchTime.split(":")[0] || "7", 10);
+      const normalizedHour = Number.isNaN(parsedHour) ? 7 : Math.min(23, Math.max(0, parsedHour));
       const payload = {
         topics: selectedTopics,
-        deliveryHour: Number.isNaN(parsedHour) ? 7 : parsedHour,
+        deliveryHour: normalizedHour,
         timezone,
         skillLevel,
         audioEnabled,
-        channelEnabled: Boolean(telegramId.trim()),
+        channelEnabled: Boolean(telegramId.trim()) && channelEnabled,
         deliveryCadence,
         voicePersona,
         playbackSpeed: Number.parseFloat(playbackSpeed) || 1,
@@ -299,12 +335,10 @@ export default function PreferencesPage() {
         return;
       }
 
-      // Note: Telegram chat ID binding is performed securely via the Telegram bot webhook
-      // (/start <token>) rather than self-asserted via profile patch (finding H4).
-
+      setDispatchTime(`${String(normalizedHour).padStart(2, "0")}:00`);
       setSaveStatus("success");
       setSaveMessage(
-        `Your delivery schedule, neural voice model, and ${selectedTopics.length} topic subscriptions have been updated.`,
+        `Your delivery preferences and ${selectedTopics.length} topic subscriptions have been saved.`,
       );
     } catch {
       setSaveStatus("error");
@@ -327,8 +361,7 @@ export default function PreferencesPage() {
           Subscriber Preferences
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Customize your autonomous crawler pipelines, delivery schedule, neural voice briefings,
-          and instant notification channels.
+          Manage your topic interests, audio briefing format, and delivery channels.
         </p>
       </div>
 
@@ -367,8 +400,7 @@ export default function PreferencesPage() {
               <CardTitle className="text-base font-bold">Tracked Tech Topics</CardTitle>
             </div>
             <CardDescription className="text-xs mt-1">
-              Select which topics our AI synthesizers extract from GitHub, Hacker News, and
-              engineering blogs.
+              Highlight topics you care about in your daily engineering briefing.
             </CardDescription>
           </div>
           <Badge variant="outline" className="font-mono text-xs">
@@ -445,14 +477,22 @@ export default function PreferencesPage() {
 
             <div className="space-y-1.5">
               <Label htmlFor="dispatch-time" required>
-                Daily Dispatch Time
+                Preferred Delivery Hour
               </Label>
-              <Input
+              <Select
                 id="dispatch-time"
-                type="time"
                 value={dispatchTime}
                 onChange={(e) => setDispatchTime(e.target.value)}
-              />
+              >
+                {DISPATCH_HOURS.map((opt) => (
+                  <SelectOption key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectOption>
+                ))}
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Whole-hour selection (the shared daily edition publishes at 00:00 UTC / 06:00 BST).
+              </p>
             </div>
           </div>
 
@@ -490,7 +530,7 @@ export default function PreferencesPage() {
             />
           </div>
           <CardDescription className="text-xs mt-1">
-            Generate high-fidelity Studio Kokoro 24kHz audio synthesis alongside text digests.
+            Include the daily narrated MP3 briefing alongside your written digest.
           </CardDescription>
         </CardHeader>
 
@@ -580,25 +620,63 @@ export default function PreferencesPage() {
           </div>
 
           {/* Telegram Channel */}
-          <div className="space-y-1.5 pt-1">
-            <Label htmlFor="telegram-id">Telegram Chat ID or Username</Label>
-            <Input
-              id="telegram-id"
-              name="telegram-chat-id"
-              placeholder="@englead"
-              value={telegramId}
-              onChange={(e) => setTelegramId(e.target.value)}
-              className="font-mono text-xs"
-              autoComplete="off"
-            />
-            <p className="text-[11px] text-muted-foreground">
-              Connect our bot (@FirstCupBriefingBot) to receive morning audio and text summaries
-              directly.
-            </p>
-            <p className="text-[11px] text-muted-foreground">
-              There is no API endpoint that can deliver a test message to a chat, so no &ldquo;test
-              connection&rdquo; control is offered. Saving stores the chat id on your profile.
-            </p>
+          <div className="space-y-3 pt-1">
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-foreground">Telegram Delivery</span>
+                  <Badge variant={telegramId ? "success" : "secondary"} className="text-[10px]">
+                    {telegramId ? `Linked (${telegramId})` : "Not linked"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Link your Telegram account via a verified bot deep link so summaries and audio can
+                  be delivered there.
+                </p>
+              </div>
+              <Switch
+                checked={Boolean(telegramId) && channelEnabled}
+                disabled={!telegramId}
+                onCheckedChange={setChannelEnabled}
+                aria-label="Toggle Telegram delivery"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                isLoading={isLinkingTelegram}
+                onClick={handleGenerateTelegramLink}
+                className="text-xs cursor-pointer"
+              >
+                {telegramId ? "Reconnect Telegram Bot" : "Connect Telegram Bot"}
+              </Button>
+              {telegramLink && (
+                <a
+                  href={telegramLink.deepLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-medium text-accent underline underline-offset-4"
+                >
+                  Open @{telegramLink.botUsername} in Telegram
+                </a>
+              )}
+            </div>
+
+            {telegramLink && (
+              <p className="text-[11px] text-muted-foreground font-mono">
+                Link expires in {Math.round(telegramLink.expiresInSeconds / 60)}m. If Telegram asks
+                manually, send: /start {telegramLink.token}
+              </p>
+            )}
+
+            {telegramLinkError && (
+              <p className="text-[11px] text-destructive" role="alert">
+                {telegramLinkError}
+              </p>
+            )}
           </div>
         </CardContent>
       </Card>
