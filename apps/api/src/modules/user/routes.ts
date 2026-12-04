@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { updateProfileSchema, userPreferenceSchema } from "@repo/shared-types/validators";
 import { Hono } from "hono";
-import { buildTelegramDeepLink, createTelegramLinkToken } from "../../lib/telegram";
+import { buildTelegramDeepLink, issueTelegramLinkToken } from "../../lib/telegram";
 import { authGuard } from "../../middleware/auth-guard";
 import type { AppBindings } from "../../types";
 import { findServerOnlyProfileFields, SERVER_ONLY_FIELD_ERROR } from "./profile-fields";
@@ -19,6 +19,7 @@ export const userRouter = new Hono<AppBindings>()
   .get("/me", async (c) => {
     const user = c.get("user");
     const profile = await userService.getProfile(user.id);
+    c.header("Cache-Control", "no-store");
     return c.json({ user: profile });
   })
   .patch("/profile", zValidator("json", updateProfileSchema), async (c) => {
@@ -48,6 +49,7 @@ export const userRouter = new Hono<AppBindings>()
   .get("/preferences", async (c) => {
     const user = c.get("user");
     const preferences = await userService.getPreferences(user.id);
+    c.header("Cache-Control", "no-store");
     return c.json({ preferences });
   })
   .put("/preferences", zValidator("json", userPreferenceSchema), async (c) => {
@@ -60,11 +62,12 @@ export const userRouter = new Hono<AppBindings>()
   // a bare user id, so this is how a user connects their Telegram account.
   .post("/telegram-link", async (c) => {
     const user = c.get("user");
-    const token = createTelegramLinkToken(user.id);
+    const token = await issueTelegramLinkToken(user.id);
     const botUsername = (process.env.TELEGRAM_BOT_USERNAME || "first_cup_tech_bot").replace(
       /^@/,
       "",
     );
+    c.header("Cache-Control", "no-store");
     return c.json({
       token,
       botUsername,

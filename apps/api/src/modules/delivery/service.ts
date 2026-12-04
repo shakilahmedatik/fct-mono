@@ -2,7 +2,7 @@ import { db, schema } from "@repo/db";
 import { eq } from "drizzle-orm";
 import { type IdempotencyStore, runIdempotently } from "../../lib/idempotency";
 import { redis } from "../../lib/redis";
-import { verifyTelegramLinkToken } from "../../lib/telegram";
+import { resolveTelegramLinkToken } from "../../lib/telegram";
 import { logger } from "../../middleware/logger";
 
 const UPDATE_DEDUPE_TTL_SECONDS = 60 * 60 * 24;
@@ -34,6 +34,7 @@ export type HandleResult = {
 export type DeliveryDependencies = {
   store: IdempotencyStore;
   linkChat(userId: string, chatId: string, username: string | undefined): Promise<void>;
+  verifyLinkToken?(token: string): Promise<{ valid: boolean; userId?: string; reason?: string }>;
   sendReply?(chatId: string, text: string): Promise<void>;
 };
 
@@ -69,6 +70,7 @@ async function sendTelegramBotReply(chatId: string, text: string): Promise<void>
 
 export function createDeliveryService(deps: DeliveryDependencies) {
   const { store, linkChat, sendReply } = deps;
+  const verifyLinkToken = deps.verifyLinkToken ?? resolveTelegramLinkToken;
 
   const applyUpdate = async (update: TelegramUpdate): Promise<void> => {
     const message = update.message;
@@ -87,7 +89,7 @@ export function createDeliveryService(deps: DeliveryDependencies) {
         // The token must be a signed, unexpired link token. A bare user id is
         // rejected: accepting one would let anyone rebind another account's
         // Telegram chat and receive that account's digests.
-        const verification = verifyTelegramLinkToken(token);
+        const verification = await verifyLinkToken(token);
         if (!verification.valid || !verification.userId) {
           logger.warn(
             { reason: verification.reason },
@@ -107,6 +109,7 @@ export function createDeliveryService(deps: DeliveryDependencies) {
           "Connected to First Cup Tech! Your morning engineering briefings and audio summaries will be delivered here daily at 00:00 UTC (06:00 BST).",
         );
       } else {
+        logger.info({ chatId }, "Received Telegram /start without a link token");
         await sendReply?.(
           chatId,
           "Welcome to First Cup Tech! To link your account, sign in at https://app.firstcup.tech/preferences and click Connect Telegram Bot.",
@@ -158,7 +161,7 @@ export const deliveryService = createDeliveryService({
       .update(schema.users)
       .set({
         telegramChatId: chatId,
-        telegramUsername: username,
+        telegramUsername: username ?? null,
         updatedAt: now,
       })
       .where(eq(schema.users.id, userId));

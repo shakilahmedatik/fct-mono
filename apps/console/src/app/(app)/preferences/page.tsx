@@ -29,6 +29,7 @@ import {
   Send,
 } from "lucide-react";
 import * as React from "react";
+import { useProfile } from "../../../lib/use-profile";
 
 export interface TopicOption {
   id: string;
@@ -112,9 +113,14 @@ export default function PreferencesPage() {
   const [channelEnabled, setChannelEnabled] = React.useState(false);
 
   // Telegram verified profile state
+  const { refresh: refreshGlobalProfile } = useProfile();
   const [telegramId, setTelegramId] = React.useState("");
   const [telegramUsername, setTelegramUsername] = React.useState("");
   const [isCheckingTelegram, setIsCheckingTelegram] = React.useState(false);
+  const [telegramCheckMessage, setTelegramCheckMessage] = React.useState<{
+    kind: "success" | "info" | "error";
+    text: string;
+  } | null>(null);
   const [telegramLink, setTelegramLink] = React.useState<{
     deepLink: string;
     botUsername: string;
@@ -134,25 +140,72 @@ export default function PreferencesPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState("");
 
-  const refreshTelegramProfile = React.useCallback(async () => {
-    setIsCheckingTelegram(true);
-    try {
-      const client = createApiClient();
-      const profileRes = await client.user.me.$get();
-      if (profileRes.ok) {
+  const refreshTelegramProfile = React.useCallback(
+    async (silent = false) => {
+      setIsCheckingTelegram(true);
+      try {
+        const client = createApiClient();
+        const profileRes = await client.user.me.$get();
+        if (!profileRes.ok) {
+          if (!silent) {
+            setTelegramCheckMessage({
+              kind: "error",
+              text: `Could not verify Telegram status (HTTP ${profileRes.status}). Please try again.`,
+            });
+          }
+          return;
+        }
         const profileData = await profileRes.json();
         const chatId = profileData?.user?.telegramChatId;
         const username = profileData?.user?.telegramUsername;
-        setTelegramId(typeof chatId === "string" ? chatId : "");
-        setTelegramUsername(typeof username === "string" ? username : "");
-        if (typeof chatId === "string" && chatId.length > 0) {
+        const nextChatId = typeof chatId === "string" ? chatId : "";
+        const nextUsername = typeof username === "string" ? username : "";
+        setTelegramId(nextChatId);
+        setTelegramUsername(nextUsername);
+        if (nextChatId.length > 0) {
           setChannelEnabled(true);
+          setTelegramLink(null);
+          setTelegramCheckMessage({
+            kind: "success",
+            text: nextUsername
+              ? `Connected to @${nextUsername}! Daily Telegram delivery is enabled.`
+              : "Telegram account connected! Daily Telegram delivery is enabled.",
+          });
+          void refreshGlobalProfile();
+        } else if (!silent) {
+          setTelegramCheckMessage({
+            kind: "info",
+            text: "Not linked yet. Open @first_cup_tech_bot using the Open button, tap Start in Telegram, then click Check Connection.",
+          });
         }
+      } catch {
+        if (!silent) {
+          setTelegramCheckMessage({
+            kind: "error",
+            text: "Could not reach the server to verify your Telegram connection.",
+          });
+        }
+      } finally {
+        setIsCheckingTelegram(false);
       }
-    } finally {
-      setIsCheckingTelegram(false);
-    }
-  }, []);
+    },
+    [refreshGlobalProfile],
+  );
+
+  React.useEffect(() => {
+    if (!telegramLink || telegramId) return;
+    const poll = () => {
+      if (document.visibilityState === "visible") {
+        void refreshTelegramProfile(true);
+      }
+    };
+    const intervalId = window.setInterval(poll, 3000);
+    window.addEventListener("focus", poll);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", poll);
+    };
+  }, [telegramLink, telegramId, refreshTelegramProfile]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -240,6 +293,7 @@ export default function PreferencesPage() {
   const handleGenerateTelegramLink = async () => {
     setIsLinkingTelegram(true);
     setTelegramLinkError("");
+    setTelegramCheckMessage(null);
     try {
       const client = createApiClient();
       const res = await client.user["telegram-link"].$post();
@@ -577,7 +631,7 @@ export default function PreferencesPage() {
                   size="sm"
                   type="button"
                   isLoading={isCheckingTelegram}
-                  onClick={refreshTelegramProfile}
+                  onClick={() => void refreshTelegramProfile(false)}
                   className="text-xs cursor-pointer gap-1.5"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -589,6 +643,21 @@ export default function PreferencesPage() {
                 <p className="text-[11px] text-muted-foreground font-mono break-all">
                   Link expires in {Math.round(telegramLink.expiresInSeconds / 60)}m. Manual fallback
                   command inside @{telegramLink.botUsername}: /start {telegramLink.token}
+                </p>
+              )}
+
+              {telegramCheckMessage && (
+                <p
+                  className={`text-xs ${
+                    telegramCheckMessage.kind === "success"
+                      ? "text-accent font-medium"
+                      : telegramCheckMessage.kind === "error"
+                        ? "text-destructive"
+                        : "text-muted-foreground"
+                  }`}
+                  role="status"
+                >
+                  {telegramCheckMessage.text}
                 </p>
               )}
 

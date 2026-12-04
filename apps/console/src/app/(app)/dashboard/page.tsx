@@ -63,7 +63,9 @@ export default function DashboardPage() {
     expiresInSeconds: number;
   } | null>(null);
   const [isLinkingTelegram, setIsLinkingTelegram] = React.useState(false);
+  const [isCheckingTelegram, setIsCheckingTelegram] = React.useState(false);
   const [telegramLinkError, setTelegramLinkError] = React.useState("");
+  const [telegramCheckMessage, setTelegramCheckMessage] = React.useState("");
 
   React.useEffect(() => {
     try {
@@ -99,6 +101,7 @@ export default function DashboardPage() {
   const handleConnectTelegram = async () => {
     setIsLinkingTelegram(true);
     setTelegramLinkError("");
+    setTelegramCheckMessage("");
     try {
       const client = createApiClient();
       const res = await client.user["telegram-link"].$post();
@@ -117,6 +120,41 @@ export default function DashboardPage() {
       setIsLinkingTelegram(false);
     }
   };
+
+  const handleCheckTelegramConnection = React.useCallback(
+    async (silent = false) => {
+      setIsCheckingTelegram(true);
+      try {
+        const updated = await refreshProfile();
+        if (updated?.telegramChatId) {
+          setTelegramLink(null);
+          setTelegramCheckMessage("");
+        } else if (!silent) {
+          setTelegramCheckMessage(
+            "Not linked yet. Open @first_cup_tech_bot above, tap Start in Telegram, then click Check Connection again.",
+          );
+        }
+      } finally {
+        setIsCheckingTelegram(false);
+      }
+    },
+    [refreshProfile],
+  );
+
+  React.useEffect(() => {
+    if (!telegramLink || profile?.telegramChatId) return;
+    const poll = () => {
+      if (document.visibilityState === "visible") {
+        void handleCheckTelegramConnection(true);
+      }
+    };
+    const intervalId = window.setInterval(poll, 3000);
+    window.addEventListener("focus", poll);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", poll);
+    };
+  }, [telegramLink, profile?.telegramChatId, handleCheckTelegramConnection]);
 
   const handleDismissGuide = () => {
     setGuideDismissed(true);
@@ -435,7 +473,8 @@ export default function DashboardPage() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => refreshProfile()}
+                  isLoading={isCheckingTelegram}
+                  onClick={() => void handleCheckTelegramConnection(false)}
                   className="gap-1.5 cursor-pointer text-xs"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -453,6 +492,12 @@ export default function DashboardPage() {
               {telegramLink && (
                 <p className="text-[11px] font-mono text-muted-foreground break-all pt-1">
                   Fallback inside @{telegramLink.botUsername}: /start {telegramLink.token}
+                </p>
+              )}
+
+              {telegramCheckMessage && (
+                <p className="text-xs text-muted-foreground pt-1" role="status">
+                  {telegramCheckMessage}
                 </p>
               )}
 

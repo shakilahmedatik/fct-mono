@@ -1,4 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { db, schema } from "@repo/db";
+import { eq } from "drizzle-orm";
 
 /**
  * Telegram webhook security.
@@ -111,4 +113,64 @@ export function verifyTelegramLinkToken(token: string): {
  */
 export function buildTelegramDeepLink(botUsername: string, token: string): string {
   return `https://t.me/${botUsername}?start=${encodeURIComponent(token)}`;
+}
+
+const TELEGRAM_START_PAYLOAD_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Generate a short, Telegram-compliant deep-link payload (`^[A-Za-z0-9_-]{1,64}$`).
+ */
+export function generateTelegramLinkCode(): string {
+  return `fc_${randomBytes(16).toString("hex")}`;
+}
+
+export function isValidTelegramStartPayload(payload: string): boolean {
+  return TELEGRAM_START_PAYLOAD_PATTERN.test(payload);
+}
+
+/**
+ * Mint a short, single-use, Telegram-compliant (`^[A-Za-z0-9_-]{1,64}$`) link
+ * token stored in the database so deep links (`?start=<token>`) are never
+ * stripped or truncated by Telegram clients.
+ */
+export async function issueTelegramLinkToken(userId: string): Promise<string> {
+  const token = generateTelegramLinkCode();
+  await db.insert(schema.verifications).values({
+    id: randomUUID(),
+    identifier: `telegram-link:${token}`,
+    value: userId,
+    expiresAt: new Date(Date.now() + LINK_TOKEN_TTL_MS),
+  });
+  return token;
+}
+
+/**
+ * Verify either a database-backed `fc_*` link code or a stateless HMAC link
+ * token. Database-backed codes are consumed on resolution so they remain
+ * single-use.
+ */
+export async function resolveTelegramLinkToken(token: string): Promise<{
+  valid: boolean;
+  userId?: string;
+  reason?: string;
+}> {
+  if (token.startsWith("fc_")) {
+    const row = await db.query.verifications.findFirst({
+      where: eq(schema.verifications.identifier, `telegram-link:${token}`),
+    });
+
+    if (!row) {
+      return { valid: false, reason: "Link token not found or already used" };
+    }
+
+    await db.delete(schema.verifications).where(eq(schema.verifications.id, row.id));
+
+    if (row.expiresAt.getTime() < Date.now()) {
+      return { valid: false, reason: "Link token has expired" };
+    }
+
+    return { valid: true, userId: row.value };
+  }
+
+  return verifyTelegramLinkToken(token);
 }

@@ -19,83 +19,70 @@ export interface SessionProfile {
   plan: string | null;
   persona: string | null;
   telegramChatId: string | null;
+  telegramUsername: string | null;
 }
 
 export interface UseProfileResult {
   profile: SessionProfile | null;
   isLoading: boolean;
   error: string | null;
-  refresh: () => void;
+  refresh: () => Promise<SessionProfile | null>;
 }
 
 const ProfileContext = React.createContext<UseProfileResult>({
   profile: null,
   isLoading: true,
   error: null,
-  refresh: () => {},
+  refresh: async () => null,
 });
 
 export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = React.useState<SessionProfile | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
-  const [tick, setTick] = React.useState(0);
 
-  const refresh = React.useCallback(() => {
-    setTick((t) => t + 1);
+  const fetchProfile = React.useCallback(async (): Promise<SessionProfile | null> => {
+    try {
+      const client = createApiClient();
+      const res = await client.user.me.$get();
+      if (!res.ok) {
+        setError(`Your profile could not be loaded (HTTP ${res.status}).`);
+        return null;
+      }
+      const data = await res.json();
+      const user = data?.user as
+        | (Partial<SessionProfile> & { emailVerified?: boolean; twoFactorEnabled?: boolean })
+        | undefined;
+      const nextProfile: SessionProfile = {
+        id: user?.id ?? "",
+        name: user?.name ?? null,
+        email: user?.email ?? null,
+        emailVerified: Boolean(user?.emailVerified),
+        twoFactorEnabled: Boolean(user?.twoFactorEnabled),
+        role: user?.role ?? null,
+        plan: user?.plan ?? null,
+        persona: user?.persona ?? null,
+        telegramChatId: user?.telegramChatId ?? null,
+        telegramUsername: user?.telegramUsername ?? null,
+      };
+      setProfile(nextProfile);
+      setError(null);
+      return nextProfile;
+    } catch {
+      setError("Your profile could not be loaded.");
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
   React.useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      try {
-        const client = createApiClient();
-        const res = await client.user.me.$get();
-        if (cancelled) return;
-        if (!res.ok) {
-          setError(`Your profile could not be loaded (HTTP ${res.status}).`);
-          setIsLoading(false);
-          return;
-        }
-        const data = await res.json();
-        const user = data?.user as
-          | (Partial<SessionProfile> & { emailVerified?: boolean; twoFactorEnabled?: boolean })
-          | undefined;
-        if (cancelled) return;
-        setProfile({
-          id: user?.id ?? "",
-          name: user?.name ?? null,
-          email: user?.email ?? null,
-          emailVerified: Boolean(user?.emailVerified),
-          twoFactorEnabled: Boolean(user?.twoFactorEnabled),
-          role: user?.role ?? null,
-          plan: user?.plan ?? null,
-          persona: user?.persona ?? null,
-          telegramChatId: user?.telegramChatId ?? null,
-        });
-        setError(null);
-      } catch {
-        if (!cancelled) {
-          setError("Your profile could not be loaded.");
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    void tick;
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [tick]);
+    void fetchProfile();
+  }, [fetchProfile]);
 
   return React.createElement(
     ProfileContext.Provider,
-    { value: { profile, isLoading, error, refresh } },
+    { value: { profile, isLoading, error, refresh: fetchProfile } },
     children,
   );
 }
