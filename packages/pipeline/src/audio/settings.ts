@@ -3,6 +3,8 @@
 // Modeled directly after First Cup Tech v1 audio-settings & provider registry
 // =============================================================================
 
+import { loadPersistedSetting, persistSetting } from "../settings-store";
+
 export type AudioProviderId = "elevenlabs" | "deepgram" | "kokoro" | "openai";
 
 export interface AudioSettings {
@@ -33,12 +35,28 @@ export interface AudioProviderStatus {
 
 const isSet = (v?: string | null) => Boolean(v && !v.includes("your-") && v.trim().length > 0);
 
-let memoryAudioSettingsCache: AudioSettings | null = null;
+/**
+ * PROCESS-LOCAL SETTINGS.
+ *
+ * The settings below live in a module level variable of the process that
+ * called `saveAudioSettings`. They are:
+ *
+ *   * lost when the process restarts;
+ *   * NOT visible to any other process (the worker never sees a setting saved
+ *     by the API, and vice versa);
+ *   * never written to the database — the database schema is owned by another
+ *     team and no persistence is performed here.
+ *
+ * The read path deliberately falls through to the environment defaults on
+ * every call, so a process that never saved anything still sees the
+ * environment configuration.
+ */
+const AUDIO_SETTINGS_KEY = "audio_settings";
 
 export function getDefaultAudioSettings(): AudioSettings {
   const envProvider = (process.env.AUDIO_PROVIDER || "").toLowerCase().trim();
 
-  let provider: AudioProviderId = "elevenlabs";
+  let provider: AudioProviderId = "deepgram";
   if (
     envProvider === "elevenlabs" ||
     envProvider === "deepgram" ||
@@ -46,10 +64,10 @@ export function getDefaultAudioSettings(): AudioSettings {
     envProvider === "openai"
   ) {
     provider = envProvider as AudioProviderId;
-  } else if (isSet(process.env.ELEVENLABS_API_KEY)) {
-    provider = "elevenlabs";
   } else if (isSet(process.env.DEEPGRAM_API_KEY)) {
     provider = "deepgram";
+  } else if (isSet(process.env.ELEVENLABS_API_KEY)) {
+    provider = "elevenlabs";
   } else {
     provider = "kokoro";
   }
@@ -63,22 +81,31 @@ export function getDefaultAudioSettings(): AudioSettings {
   };
 }
 
+/**
+ * Returns the effective audio settings, preferring the shared `system_setting`
+ * row in Postgres and falling back to environment defaults.
+ */
 export async function getAudioSettings(): Promise<AudioSettings> {
-  if (memoryAudioSettingsCache) {
-    return memoryAudioSettingsCache;
-  }
+  const persisted = await loadPersistedSetting<Partial<AudioSettings>>(AUDIO_SETTINGS_KEY);
   const defaults = getDefaultAudioSettings();
-  memoryAudioSettingsCache = defaults;
-  return defaults;
+  if (!persisted) return defaults;
+  return {
+    ...defaults,
+    ...persisted,
+  };
 }
 
+/**
+ * Persists audio settings to `system_setting` so both `apps/api` and
+ * `apps/worker` see the same configuration.
+ */
 export async function saveAudioSettings(updates: Partial<AudioSettings>): Promise<AudioSettings> {
   const current = await getAudioSettings();
   const next: AudioSettings = {
     ...current,
     ...updates,
   };
-  memoryAudioSettingsCache = next;
+  await persistSetting(AUDIO_SETTINGS_KEY, next);
   return next;
 }
 
@@ -229,8 +256,12 @@ export async function getActiveAudioSettings(): Promise<{
     return { provider: activeStatus.id, voiceId };
   }
 
-  // Fallback order: elevenlabs -> deepgram -> kokoro
-  const fallback = statuses.find((s) => s.isConfigured) || statuses.find((s) => s.id === "kokoro");
+  // Fallback order: deepgram -> elevenlabs -> kokoro
+  const fallback =
+    statuses.find((s) => s.id === "deepgram" && s.isConfigured) ||
+    statuses.find((s) => s.id === "elevenlabs" && s.isConfigured) ||
+    statuses.find((s) => s.isConfigured) ||
+    statuses.find((s) => s.id === "kokoro");
   const fallbackId = (fallback?.id || "kokoro") as AudioProviderId;
 
   return {

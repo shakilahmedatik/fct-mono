@@ -3,31 +3,50 @@ import {
   clusterAndPersistStories,
   generateAndPersistBlogPost,
   generateDailyAudioScript,
-  ingestAllSources,
+  ingestFromSources,
   normalizeSignals,
   type PipelineOptions,
   type PipelineReport,
-  processUserCohorts,
   rankAndSelectStories,
 } from "@repo/pipeline";
+import {
+  enqueueAudioJob,
+  enqueueDeliveryJob,
+  mapWithConcurrency,
+  resolveDeliveryRoute,
+} from "@repo/pipeline/stages";
+import { hasProEntitlement } from "@repo/shared-types/entitlements";
+import { and, eq, gte, lt } from "drizzle-orm";
+import { synthesizeAudioWithFailover } from "../audio/synthesizer";
+import { deliverDigestToUser } from "../delivery/dispatch";
 import { workerLogger } from "../lib/logger";
-import { audioQueue } from "../lib/queues";
+
+const DIRECT_DELIVERY_CONCURRENCY = 5;
+
+/** Digests are unique per day for the global master edition. */
+function startOfUtcDay(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
 
 export async function runAutonomousPipeline(options?: PipelineOptions): Promise<PipelineReport> {
   const startedAt = Date.now();
   const errors: string[] = [];
   const now = options?.targetDate || new Date();
+  const mode = options?.mode ?? "queue";
 
   workerLogger.info(
-    { trigger: options?.triggerSource || "manual", now: now.toISOString() },
-    "🚀 Commencing 4-Tier Autonomous Intelligence Pipeline...",
+    { trigger: options?.triggerSource || "manual", mode, now: now.toISOString() },
+    "🚀 Commencing Global Daily Intelligence Pipeline...",
   );
 
   // -------------------------------------------------------------------------
   // Tier 1: Multi-Source Crawling & Signal Ingestion
   // -------------------------------------------------------------------------
-  const rawSignals = await ingestAllSources();
-  workerLogger.info({ count: rawSignals.length }, "Tier 1 complete: signals ingested.");
+  const ingestion = await ingestFromSources();
+  const rawSignals = ingestion.signals;
+  const degraded = ingestion.sourceResults.some((result) => result.degraded);
+
+  workerLogger.info({ count: rawSignals.length, degraded }, "Tier 1 complete: signals ingested.");
 
   if (rawSignals.length === 0) {
     errors.push("No signals ingested from any source adapter.");
@@ -39,13 +58,15 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
       digestItemsCreated: 0,
       cohortsProcessed: 0,
       audioJobsEnqueued: 0,
+      deliveryJobsEnqueued: 0,
+      degraded,
       errors,
       durationMs: Date.now() - startedAt,
     };
   }
 
   // -------------------------------------------------------------------------
-  // Tier 2: Normalization & Vector Clustering & Story Entity Linking
+  // Tier 2: Normalization (0 LLM calls) & Vector Clustering
   // -------------------------------------------------------------------------
   const normalizedSignals = await normalizeSignals(rawSignals, now);
   workerLogger.info({ count: normalizedSignals.length }, "Signals normalized and scored.");
@@ -66,71 +87,148 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
       digestItemsCreated: 0,
       cohortsProcessed: 0,
       audioJobsEnqueued: 0,
+      deliveryJobsEnqueued: 0,
+      degraded,
       errors,
       durationMs: Date.now() - startedAt,
     };
   }
 
   // -------------------------------------------------------------------------
-  // Tier 3: Ranking, Synthesis & Master Digest Generation
+  // Tier 3: 2-Stage Editorial Selection, Script & Master Digest Persistence
   // -------------------------------------------------------------------------
   const masterLimit = options?.limit || 6;
-  const masterStories = await rankAndSelectStories(clusteredStories, masterLimit);
-
-  const masterDigestId = crypto.randomUUID();
+  const whyItMattersCache = new Map<string, string>();
+  const masterStories = await rankAndSelectStories(clusteredStories, masterLimit, {
+    whyItMattersCache,
+  });
   const formattedDateStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-  // 3a. Insert Master Digest
-  await db.insert(schema.digests).values({
-    id: masterDigestId,
-    userId: null,
-    digestType: "daily_audio",
-    status: "generated",
-    title: `Master Tech Briefing — ${formattedDateStr}`,
-    digestDate: now,
-    generatedAt: new Date(),
-    isMaster: true,
+  // Idempotency: exactly one global master edition per UTC day.
+  const dayStart = startOfUtcDay(now);
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+  const existingMasterDigest = await db.query.digests.findFirst({
+    where: and(
+      eq(schema.digests.isMaster, true),
+      gte(schema.digests.digestDate, dayStart),
+      lt(schema.digests.digestDate, dayEnd),
+    ),
+    with: { items: true, audioBrief: true },
   });
 
-  // 3b. Insert Master Digest Items
-  for (const item of masterStories) {
-    const topSig = item.story.signals[0];
-    await db.insert(schema.digestItems).values({
-      id: crypto.randomUUID(),
-      digestId: masterDigestId,
-      storyId: item.story.id,
-      title: item.story.canonicalTitle,
-      url: topSig?.url || "https://firstcup.tech",
-      source: item.story.dominantSource,
-      summary: topSig?.summary || "Curated technology briefing.",
-      whyItMatters: item.whyItMatters,
-      rankScore: item.rankScore,
-      position: item.position,
-      topics: item.story.topics,
-      publishedAt: topSig?.publishedAt || now,
+  const masterDigestId = existingMasterDigest?.id ?? crypto.randomUUID();
+  let digestItemsCreated = existingMasterDigest?.items.length ?? 0;
+  let masterAudioScript = existingMasterDigest?.audioBrief?.script ?? "";
+  let masterDigestAlreadyExisted = Boolean(existingMasterDigest);
+
+  if (!existingMasterDigest) {
+    const generatedScript = await generateDailyAudioScript(masterStories, now);
+    masterAudioScript = generatedScript.script;
+
+    await db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(schema.digests)
+        .values({
+          id: masterDigestId,
+          userId: null,
+          digestType: "daily_audio",
+          status: "generated",
+          title: `Daily Tech Briefing — ${formattedDateStr}`,
+          digestDate: now,
+          generatedAt: new Date(),
+          isMaster: true,
+          degraded,
+        })
+        .onConflictDoNothing()
+        .returning({ id: schema.digests.id });
+
+      if (inserted.length === 0) {
+        masterDigestAlreadyExisted = true;
+        return;
+      }
+
+      if (masterStories.length > 0) {
+        await tx.insert(schema.digestItems).values(
+          masterStories.map((item) => {
+            const topSig = item.story.signals[0];
+            return {
+              id: crypto.randomUUID(),
+              digestId: masterDigestId,
+              storyId: item.story.id,
+              title: item.story.canonicalTitle,
+              url: topSig?.url || "https://firstcup.tech",
+              source: item.story.dominantSource,
+              summary: topSig?.summary || "Curated technology briefing.",
+              whyItMatters: item.whyItMatters,
+              rankScore: item.rankScore,
+              position: item.position,
+              topics: item.story.topics,
+              publishedAt: topSig?.publishedAt || now,
+            };
+          }),
+        );
+        digestItemsCreated = masterStories.length;
+      }
+
+      await tx.insert(schema.audioBriefs).values({
+        id: crypto.randomUUID(),
+        digestId: masterDigestId,
+        status: "pending",
+        script: generatedScript.script,
+        audioUrl: null,
+        durationSec: generatedScript.durationSec,
+        provider: "deepgram",
+        deliveryChannel: null,
+        deliveryStatus: "pending",
+      });
     });
+
+    if (masterDigestAlreadyExisted) {
+      workerLogger.info(
+        { masterDigestId, digestDate: dayStart.toISOString() },
+        "Master digest for this date already exists — skipping insert",
+      );
+    }
+  } else {
+    workerLogger.info(
+      { masterDigestId, digestDate: dayStart.toISOString() },
+      "Master digest for this date already exists — reusing it",
+    );
   }
 
-  // 3c. Generate Audio Brief Script for Master Digest
-  const { script: masterAudioScript, durationSec: masterAudioDuration } =
-    await generateDailyAudioScript(masterStories, now);
-  const masterAudioId = crypto.randomUUID();
-  await db.insert(schema.audioBriefs).values({
-    id: masterAudioId,
-    digestId: masterDigestId,
-    status: "ready",
-    script: masterAudioScript,
-    audioUrl: `https://storage.firstcup.tech/audio/${masterDigestId}.mp3`,
-    durationSec: masterAudioDuration,
-    provider: "elevenlabs",
-    deliveryChannel: "telegram",
-    deliveryStatus: "pending",
-  });
+  // -------------------------------------------------------------------------
+  // Tier 3b: Audio Synthesis (1 shared MP3 per day) & Daily Blog Post
+  // -------------------------------------------------------------------------
+  let audioJobsEnqueued = 0;
+  let audioDegraded = degraded;
 
-  // 3d. Enqueue Audio Job
-  await audioQueue.add("generate-audio", { digestId: masterDigestId });
+  if (mode === "direct") {
+    const existingReady = existingMasterDigest?.audioBrief?.status === "ready";
+    if (!existingReady && masterAudioScript.trim().length > 0) {
+      try {
+        await synthesizeAudioWithFailover(masterAudioScript, masterDigestId);
+        audioJobsEnqueued = 1;
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        audioDegraded = true;
+        await db
+          .update(schema.audioBriefs)
+          .set({ status: "failed", errorMessage: message, updatedAt: new Date() })
+          .where(eq(schema.audioBriefs.digestId, masterDigestId));
+        await db
+          .update(schema.digests)
+          .set({ degraded: true, updatedAt: new Date() })
+          .where(eq(schema.digests.id, masterDigestId));
+        workerLogger.error(
+          { masterDigestId, err: message },
+          "Audio synthesis failed in direct mode — proceeding with text delivery",
+        );
+      }
+    }
+  } else if (await enqueueAudioJob({ digestId: masterDigestId })) {
+    audioJobsEnqueued += 1;
+  }
 
-  // 3e. Generate and Persist Daily Public Blog Post
   let blogPostSlug: string | undefined;
   try {
     blogPostSlug = await generateAndPersistBlogPost(masterStories, now);
@@ -141,18 +239,88 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
   }
 
   // -------------------------------------------------------------------------
-  // Tier 4: User Cohorts & Personalized Pro Delivery
+  // Tier 4: Subscriber Delivery Fan-Out (Single Global Edition)
   // -------------------------------------------------------------------------
   let cohortsProcessed = 0;
+  let deliveryJobsEnqueued = 0;
+
   try {
-    cohortsProcessed = await processUserCohorts(clusteredStories, now);
+    const allUsers = await db.query.users.findMany({
+      where: eq(schema.users.banned, false),
+      with: { preference: true },
+    });
+
+    const eligibleUsers = allUsers.filter((u) => hasProEntitlement(u));
+    const targeted: Array<{ userId: string; channel: "telegram" | "email" }> = [];
+
+    for (const user of eligibleUsers) {
+      const route = resolveDeliveryRoute({
+        preferredChannel: user.preferredDeliveryChannel,
+        channelEnabled: user.preference?.channelEnabled !== false,
+        hasTelegramChatId: Boolean(user.telegramChatId),
+        hasEmail: Boolean(user.email),
+      });
+      if (!route) continue;
+      targeted.push({ userId: user.id, channel: route.channel });
+    }
+
+    cohortsProcessed = eligibleUsers.length;
+
+    if (mode === "direct") {
+      await mapWithConcurrency(targeted, DIRECT_DELIVERY_CONCURRENCY, async (target) => {
+        try {
+          const outcome = await deliverDigestToUser({
+            digestId: masterDigestId,
+            userId: target.userId,
+            channel: target.channel,
+            isFinalAttempt: true,
+            skipAudioWait: true,
+          });
+          if (outcome.delivered) {
+            deliveryJobsEnqueued += 1;
+          }
+        } catch (err: unknown) {
+          const msg = `delivery ${target.userId} (${target.channel}): ${
+            err instanceof Error ? err.message : String(err)
+          }`;
+          errors.push(msg);
+          workerLogger.error(
+            { userId: target.userId, err: msg },
+            "Direct subscriber delivery failed",
+          );
+        }
+      });
+    } else {
+      for (const target of targeted) {
+        if (
+          await enqueueDeliveryJob({
+            digestId: masterDigestId,
+            userId: target.userId,
+            channel: target.channel,
+          })
+        ) {
+          deliveryJobsEnqueued += 1;
+        }
+      }
+    }
+
+    workerLogger.info(
+      {
+        mode,
+        eligibleUsers: eligibleUsers.length,
+        targetedDeliveries: targeted.length,
+        deliveryJobsEnqueued,
+      },
+      "Tier 4 complete: global daily edition dispatched to subscribers.",
+    );
   } catch (err: unknown) {
-    const msg = `Cohort processing error: ${err instanceof Error ? err.message : String(err)}`;
+    const msg = `Subscriber delivery fan-out error: ${err instanceof Error ? err.message : String(err)}`;
     workerLogger.error(msg);
     errors.push(msg);
   }
 
   const durationMs = Date.now() - startedAt;
+  const success = errors.length === 0;
 
   workerLogger.info(
     {
@@ -160,22 +328,31 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
       blogPostSlug,
       itemsIngested: rawSignals.length,
       clusters: clusteredStories.length,
-      cohorts: cohortsProcessed,
+      subscribersEligible: cohortsProcessed,
+      audioJobsEnqueued,
+      deliveryJobsEnqueued,
+      degraded: audioDegraded,
+      success,
+      errors,
       durationMs,
     },
-    "🎉 Autonomous Intelligence Pipeline completed successfully!",
+    success
+      ? "🎉 Global Daily Intelligence Pipeline completed successfully!"
+      : "⚠️ Global Daily Intelligence Pipeline completed WITH ERRORS",
   );
 
   return {
-    success: true,
+    success,
     masterDigestId,
     blogPostSlug,
     itemsIngested: rawSignals.length,
     clustersFormed: clusteredStories.length,
     storiesPersisted: clusteredStories.length,
-    digestItemsCreated: masterStories.length,
+    digestItemsCreated,
     cohortsProcessed,
-    audioJobsEnqueued: 1 + cohortsProcessed,
+    audioJobsEnqueued,
+    deliveryJobsEnqueued,
+    degraded: audioDegraded,
     errors,
     durationMs,
   };

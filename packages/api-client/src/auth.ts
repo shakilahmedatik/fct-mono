@@ -1,10 +1,11 @@
+import { adminClient, twoFactorClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
+import { authBaseUrl } from "./session-user";
 
-export function createFirstCupAuthClient(
-  baseURL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000",
-) {
+export function createFirstCupAuthClient(baseURL = authBaseUrl()) {
   return createAuthClient({
     baseURL,
+    plugins: [adminClient(), twoFactorClient()],
   });
 }
 

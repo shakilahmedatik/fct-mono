@@ -1,3 +1,4 @@
+import { safeFetch } from "../ai/url-guard";
 import type { RawSignal } from "../types";
 
 function decodeXmlEntities(str: string): string {
@@ -95,20 +96,22 @@ export async function fetchRssFeedSignals(
   limit = 10,
   source: RawSignal["source"] = "rss",
 ): Promise<RawSignal[]> {
-  try {
-    const res = await fetch(feedUrl, {
-      headers: {
-        "User-Agent": "FirstCupTechWorker/1.0",
-        Accept: "application/rss+xml, application/atom+xml, text/xml, */*",
-      },
-      signal: AbortSignal.timeout(5000),
-    });
+  const res = await safeFetch(feedUrl, {
+    guard: {
+      allowlistEnvVar: "RSS_ALLOWED_HOSTS",
+      context: "RSS feed URL",
+    },
+    headers: {
+      "User-Agent": "FirstCupTechWorker/1.0",
+      Accept: "application/rss+xml, application/atom+xml, text/xml, */*",
+    },
+    signal: AbortSignal.timeout(5000),
+  });
 
-    if (!res.ok) return [];
-
-    const xml = await res.text();
-    return parseRssXml(xml, limit, source);
-  } catch {
-    return [];
+  if (!res.ok) {
+    throw new Error(`RSS feed request failed with HTTP ${res.status}`);
   }
+
+  const xml = await res.text();
+  return parseRssXml(xml, limit, source);
 }

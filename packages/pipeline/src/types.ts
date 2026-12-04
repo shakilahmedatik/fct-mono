@@ -166,6 +166,13 @@ export interface PipelineOptions {
   limit?: number;
   triggerSource?: "cron" | "admin" | "manual" | "playground";
   userId?: string;
+  /**
+   * Execution mode:
+   * - `"queue"` (default): enqueues audio & delivery jobs onto BullMQ.
+   * - `"direct"`: synthesizes audio and delivers directly in-process (for
+   *   single-shot GitHub Actions / CLI runs without Redis).
+   */
+  mode?: "queue" | "direct";
 }
 
 export interface PipelineReport {
@@ -177,7 +184,12 @@ export interface PipelineReport {
   storiesPersisted: number;
   digestItemsCreated: number;
   cohortsProcessed: number;
+  /** Number of audio generation jobs that were really added to the queue. */
   audioJobsEnqueued: number;
+  /** Number of delivery jobs that were really added to the queue. */
+  deliveryJobsEnqueued?: number;
+  /** True when the run had to fall back to degraded (seed) source content. */
+  degraded?: boolean;
   errors: string[];
   durationMs: number;
 }

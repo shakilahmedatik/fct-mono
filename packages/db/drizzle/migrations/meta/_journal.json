@@ -8,6 +8,27 @@
       "when": 1791496807375,
       "tag": "0000_melodic_prism",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792614940054,
+      "tag": "0001_open_roulette",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793555196611,
+      "tag": "0002_glossy_otto_octavius",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796409433399,
+      "tag": "0003_nosy_screwball",
+      "breakpoints": true
     }
   ]
 }

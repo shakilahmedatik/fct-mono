@@ -5,18 +5,23 @@
 
 // AI
 export {
+  AI_PROVIDER_IDS,
   type AIProviderConfig,
   type AIProviderId,
   type AIProviderStatus,
   type AISettings,
   aiConfigStorage,
+  type CompletionOptions,
   generateCompletion,
   generateEmbedding,
   getActiveAIConfig,
+  getAIConfigForProvider,
   getAIProviderStatuses,
   getAISettings,
+  getDefaultAISettings,
   saveAISettings,
   testAIConnection,
+  toSerializableAIConfig,
 } from "./ai";
 // Audio
 export {
@@ -34,6 +39,13 @@ export {
   isProviderConfigured,
   saveAudioSettings,
 } from "./audio";
+// Sanitize — trust boundary for LLM-generated content
+export {
+  escapeTelegramHtml,
+  isSafeHttpUrl,
+  sanitizeHtmlContent,
+  sanitizePlainText,
+} from "./sanitize";
 // Sources
 export {
   DEFAULT_SOURCES,

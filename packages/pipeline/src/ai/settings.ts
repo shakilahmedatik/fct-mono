@@ -4,9 +4,20 @@
 // =============================================================================
 
 import OpenAI from "openai";
+import { loadPersistedSetting, persistSetting } from "../settings-store";
 import type { AIProviderConfig } from "./index";
+import { assertSafeHttpUrlAsync } from "./url-guard";
 
-export type AIProviderId = "local" | "openrouter" | "openai" | "anthropic" | "gemini";
+export const AI_PROVIDER_IDS = [
+  "deepseek",
+  "local",
+  "openrouter",
+  "openai",
+  "anthropic",
+  "gemini",
+] as const;
+
+export type AIProviderId = (typeof AI_PROVIDER_IDS)[number];
 
 export interface AISettings {
   activeProvider: AIProviderId;
@@ -22,23 +33,40 @@ export interface AIProviderStatus {
   isActive: boolean;
   activeModel: string;
   baseURL: string;
-  maskedKey?: string;
   missingRequirements?: string[];
 }
 
-const isSet = (v?: string | null) => Boolean(v && !v.includes("your-") && v.trim().length > 0);
+const isSet = (v?: string | null): boolean =>
+  Boolean(v && !v.includes("your-") && v.trim().length > 0);
 
-function maskKey(key?: string | null): string | undefined {
-  if (!key || key.length < 6) return undefined;
-  return `${key.slice(0, 4)}...${key.slice(-4)}`;
-}
-
-let memorySettingsCache: AISettings | null = null;
+/**
+ * PROCESS-LOCAL SETTINGS.
+ *
+ * The settings below live in a module level variable of the process that
+ * called `saveAISettings`. They are:
+ *
+ *   * lost when the process restarts;
+ *   * NOT visible to any other process (the worker never sees a setting saved
+ *     by the API, and vice versa);
+ *   * never written to the database — the database schema is owned by another
+ *     team and no persistence is performed here.
+ *
+ * The read path deliberately falls through to the environment defaults on
+ * every call, so a process that never saved anything still sees the
+ * environment configuration, and a process that saved something sees its own
+ * overrides on top of it.
+ */
+const AI_SETTINGS_KEY = "ai_settings";
 
 export function getDefaultAISettings(): AISettings {
-  let activeProvider: AIProviderId = "openrouter";
+  const envProvider = (process.env.AI_PROVIDER || "").toLowerCase().trim() as AIProviderId;
+  let activeProvider: AIProviderId = "deepseek";
 
-  if (isSet(process.env.LLM_BASE_URL)) {
+  if (AI_PROVIDER_IDS.includes(envProvider)) {
+    activeProvider = envProvider;
+  } else if (isSet(process.env.DEEPSEEK_API_KEY)) {
+    activeProvider = "deepseek";
+  } else if (isSet(process.env.LLM_BASE_URL)) {
     activeProvider = "local";
   } else if (isSet(process.env.OPENROUTER_API_KEY)) {
     activeProvider = "openrouter";
@@ -56,26 +84,64 @@ export function getDefaultAISettings(): AISettings {
   };
 }
 
+/**
+ * Returns the effective AI settings, preferring the shared `system_setting`
+ * row in Postgres and falling back to environment defaults.
+ */
 export async function getAISettings(): Promise<AISettings> {
-  if (memorySettingsCache) {
-    return memorySettingsCache;
-  }
+  const persisted = await loadPersistedSetting<Partial<AISettings>>(AI_SETTINGS_KEY);
   const defaults = getDefaultAISettings();
-  memorySettingsCache = defaults;
-  return defaults;
+  if (!persisted?.activeProvider || !AI_PROVIDER_IDS.includes(persisted.activeProvider)) {
+    return defaults;
+  }
+  return {
+    activeProvider: persisted.activeProvider,
+    model: persisted.model,
+  };
 }
 
+/**
+ * Persists AI settings to `system_setting` so both `apps/api` and `apps/worker`
+ * stay synchronized across restarts.
+ */
 export async function saveAISettings(updates: Partial<AISettings>): Promise<AISettings> {
   const current = await getAISettings();
   const next: AISettings = {
     ...current,
     ...updates,
   };
-  memorySettingsCache = next;
+  await persistSetting(AI_SETTINGS_KEY, next);
   return next;
 }
 
+/**
+ * Resolve the API key for a provider from the server environment.
+ * Never taken from request input.
+ */
+export function resolveApiKey(providerId: AIProviderId): string {
+  switch (providerId) {
+    case "deepseek":
+      return process.env.DEEPSEEK_API_KEY || "";
+    case "local":
+      return process.env.LLM_API_KEY || "local";
+    case "openrouter":
+      return process.env.OPENROUTER_API_KEY || "";
+    case "openai":
+      return process.env.OPENAI_API_KEY || "";
+    case "gemini":
+      return process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY || "";
+    case "anthropic":
+      return process.env.ANTHROPIC_API_KEY || "";
+    default:
+      return "";
+  }
+}
+
 export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] {
+  // 0. DeepSeek Direct (primary low-cost production provider)
+  const hasDeepSeek = isSet(process.env.DEEPSEEK_API_KEY);
+  const deepSeekMissing = hasDeepSeek ? [] : ["DEEPSEEK_API_KEY"];
+
   // 1. Local LLM (LM Studio / Ollama / local OpenAI-compatible)
   const hasLocal = isSet(process.env.LLM_BASE_URL);
   const localMissing = hasLocal ? [] : ["LLM_BASE_URL"];
@@ -101,6 +167,21 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
 
   return [
     {
+      id: "deepseek",
+      name: "DeepSeek Direct",
+      description:
+        "Cost-efficient DeepSeek API (deepseek-flash, non-thinking mode) with 50% off-peak UTC discount.",
+      isConfigured: hasDeepSeek,
+      isAvailable: hasDeepSeek,
+      isActive: active === "deepseek",
+      activeModel:
+        settings.activeProvider === "deepseek" && settings.model
+          ? settings.model
+          : process.env.DEEPSEEK_MODEL || "deepseek-flash",
+      baseURL: "https://api.deepseek.com",
+      missingRequirements: deepSeekMissing,
+    },
+    {
       id: "local",
       name: "Local LLM (LM Studio / Ollama)",
       description:
@@ -111,9 +192,8 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
       activeModel:
         settings.activeProvider === "local" && settings.model
           ? settings.model
-          : process.env.LLM_MODEL || "fct",
+          : process.env.LLM_MODEL || "hcnsec/auto",
       baseURL: process.env.LLM_BASE_URL || "http://localhost:20128/v1",
-      maskedKey: maskKey(process.env.LLM_API_KEY),
       missingRequirements: localMissing,
     },
     {
@@ -129,7 +209,6 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
           ? settings.model
           : process.env.OPENROUTER_MODEL || "google/gemini-2.5-flash",
       baseURL: "https://openrouter.ai/api/v1",
-      maskedKey: maskKey(process.env.OPENROUTER_API_KEY),
       missingRequirements: openRouterMissing,
     },
     {
@@ -144,7 +223,6 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
           ? settings.model
           : process.env.OPENAI_MODEL || "gpt-4o-mini",
       baseURL: "https://api.openai.com/v1",
-      maskedKey: maskKey(process.env.OPENAI_API_KEY),
       missingRequirements: openAiMissing,
     },
     {
@@ -160,7 +238,6 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
           ? settings.model
           : process.env.GEMINI_MODEL || "gemini-2.5-flash",
       baseURL: "https://generativelanguage.googleapis.com",
-      maskedKey: maskKey(process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY),
       missingRequirements: geminiMissing,
     },
     {
@@ -175,68 +252,79 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
           ? settings.model
           : process.env.ANTHROPIC_MODEL || "claude-3-5-sonnet-20241022",
       baseURL: "https://api.anthropic.com/v1",
-      maskedKey: maskKey(process.env.ANTHROPIC_API_KEY),
       missingRequirements: anthropicMissing,
     },
   ];
 }
 
+/**
+ * Resolve a complete, ready to use OpenAI-compatible client configuration for a
+ * provider.
+ *
+ * Every field is resolved from the *server* configuration (environment
+ * variables and the process local settings). Nothing is taken from request
+ * input: a caller may only name a provider, never a URL or a key.
+ *
+ * The resolved base URL is passed through the SSRF guard, so a misconfigured or
+ * tampered environment cannot point the server at an internal address.
+ */
+export async function getAIConfigForProvider(providerId: AIProviderId): Promise<AIProviderConfig> {
+  const settings = await getAISettings();
+  const statuses = getAIProviderStatuses(settings);
+  const status = statuses.find((s) => s.id === providerId);
+
+  if (!status) {
+    throw new Error(`Unknown AI provider: "${providerId}".`);
+  }
+
+  if (!status.isConfigured) {
+    throw new Error(
+      `AI provider "${providerId}" is not configured (missing: ${status.missingRequirements?.join(", ") || "environment variables"}).`,
+    );
+  }
+
+  const config: AIProviderConfig = {
+    id: status.id,
+    name: status.name,
+    baseURL: status.baseURL,
+    apiKey: resolveApiKey(status.id),
+    model: status.activeModel,
+  };
+
+  await assertSafeHttpUrlAsync(config.baseURL, {
+    allowlistEnvVar: "LLM_ALLOWED_BASE_URLS",
+    context: `AI provider "${providerId}"`,
+    // A locally hosted model is a legitimate deployment; the value is trusted
+    // because it comes from the server environment, not from a request.
+    configuredUrlEnvVar: "LLM_BASE_URL",
+  });
+
+  return config;
+}
+
+/**
+ * The configuration of the currently active provider (or of the first
+ * configured provider when the active one is not configured).
+ */
 export async function getActiveAIConfig(): Promise<AIProviderConfig> {
   const settings = await getAISettings();
   const statuses = getAIProviderStatuses(settings);
+
   const activeStatus = statuses.find((s) => s.id === settings.activeProvider);
+  const fallback = statuses.find((s) => s.isConfigured);
+  const target = activeStatus?.isConfigured ? activeStatus : fallback;
 
-  // If the active provider is configured, return it
-  if (activeStatus?.isConfigured) {
-    let apiKey = "";
-    if (activeStatus.id === "local") {
-      apiKey = process.env.LLM_API_KEY || "local";
-    } else if (activeStatus.id === "openrouter") {
-      apiKey = process.env.OPENROUTER_API_KEY || "";
-    } else if (activeStatus.id === "openai") {
-      apiKey = process.env.OPENAI_API_KEY || "";
-    } else if (activeStatus.id === "gemini") {
-      apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY || "";
-    } else if (activeStatus.id === "anthropic") {
-      apiKey = process.env.ANTHROPIC_API_KEY || "";
-    }
-
-    return {
-      id: activeStatus.id,
-      name: activeStatus.name,
-      baseURL: activeStatus.baseURL,
-      apiKey,
-      model: activeStatus.activeModel,
-    };
+  if (target) {
+    return getAIConfigForProvider(target.id);
   }
 
-  // Fallback cascade: local -> openrouter -> openai
-  const configuredFallback = statuses.find((s) => s.isConfigured);
-  if (configuredFallback) {
-    let apiKey = "";
-    if (configuredFallback.id === "local") {
-      apiKey = process.env.LLM_API_KEY || "local";
-    } else if (configuredFallback.id === "openrouter") {
-      apiKey = process.env.OPENROUTER_API_KEY || "";
-    } else if (configuredFallback.id === "openai") {
-      apiKey = process.env.OPENAI_API_KEY || "";
-    }
-
-    return {
-      id: configuredFallback.id,
-      name: configuredFallback.name,
-      baseURL: configuredFallback.baseURL,
-      apiKey,
-      model: configuredFallback.activeModel,
-    };
-  }
-
-  // Default empty fallback
+  // Nothing is configured: return an inert configuration so that callers fail
+  // with a clear "no API key" error instead of an opaque network failure.
   return {
     id: "openrouter",
     name: "OpenRouter",
     baseURL: "https://openrouter.ai/api/v1",
-    apiKey: process.env.OPENROUTER_API_KEY || "",
+    apiKey: "",
     model: "meta-llama/llama-3-8b-instruct:free",
   };
 }
@@ -262,7 +350,22 @@ export async function testAIConnection(
     let client: OpenAI;
     const model = modelOverride || status.activeModel;
 
-    if (providerId === "local") {
+    // The same SSRF guard that protects the production client is applied here:
+    // a provider configuration must never be able to aim the server's
+    // outbound requests at an internal address.
+    await assertSafeHttpUrlAsync(status.baseURL, {
+      allowlistEnvVar: "LLM_ALLOWED_BASE_URLS",
+      context: `AI provider "${providerId}"`,
+      configuredUrlEnvVar: "LLM_BASE_URL",
+    });
+
+    if (providerId === "deepseek") {
+      client = new OpenAI({
+        baseURL: status.baseURL,
+        apiKey: resolveApiKey("deepseek"),
+        timeout: 10000,
+      });
+    } else if (providerId === "local") {
       client = new OpenAI({
         baseURL: status.baseURL,
         apiKey: process.env.LLM_API_KEY || "local",

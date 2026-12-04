@@ -2,7 +2,10 @@
   "extends": "@repo/config-ts/base.json",
   "compilerOptions": {
     "outDir": "dist",
-    "types": ["node"]
+    // Required so TypeScript can resolve the multi-entry `exports` map in
+    // package.json without an ambiguous project root.
+    "rootDir": "src",
+    "types": ["node", "bun"]
   },
   "include": ["src/**/*"]
 }

@@ -1,3 +1,4 @@
+import { isSafeHttpUrl } from "@repo/pipeline";
 import { Resend } from "resend";
 import { workerLogger } from "../lib/logger";
 import type {
@@ -90,12 +91,83 @@ export function escapeEmailHtml(text: string): string {
     .replace(/'/g, "&#039;");
 }
 
+/**
+ * Escape a URL for interpolation into an `href` attribute — or reject it.
+ *
+ * Escaping alone is not enough: `javascript:alert(1)` and `data:text/html,…`
+ * contain no character that HTML-escaping touches, they parse as perfectly
+ * valid URLs, and the same string ends up in the `href` of a mail that many
+ * webmail clients render in a browser context. Story URLs come from RSS feeds
+ * and are attacker-submittable (a HackerNews link is arbitrary), so every URL
+ * that reaches the template is checked with the same `isSafeHttpUrl` the
+ * Telegram path already uses. An unsafe URL is dropped entirely — the title is
+ * still rendered, only the link disappears.
+ */
+export function safeEmailHref(url: string | null | undefined): string | null {
+  if (!url || !isSafeHttpUrl(url)) return null;
+  return escapeEmailHtml(url);
+}
+
+/**
+ * Every outbound Resend request is aborted after this many milliseconds. A
+ * hung request would otherwise hold the BullMQ job lock past `lockDuration`,
+ * BullMQ would declare the job stalled and run it again — a duplicate send.
+ */
+const RESEND_REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * Mock deliveries are only used when they were explicitly requested.
+ *
+ * A missing API key used to be treated as "mock mode", which turned a typo in
+ * an environment variable into a delivery system that reported 100% success
+ * without sending anything.
+ */
+function isMockMode(): boolean {
+  return isTruthyEnv(process.env.DELIVERY_MOCK);
+}
+
+/**
+ * Whether mock mode was *explicitly requested*.
+ *
+ * `DELIVERY_MOCK` is checked on its own, never through `isConfigured`: a
+ * developer (or a CI job) that sets `DELIVERY_MOCK=true` while a real
+ * `RESEND_API_KEY` happens to be in the environment must still get a mock
+ * delivery. Keying the mock path off the key's presence is exactly how a
+ * "harmless" mock run mails real subscribers.
+ */
+function isTruthyEnv(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
+}
+
+function parseEmailSender(raw: string): { email: string; name?: string } {
+  const match = raw.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) {
+    const name = match[1].trim().replace(/^["']|["']$/g, "");
+    return { name: name || undefined, email: match[2].trim() };
+  }
+  return { email: raw.trim() };
+}
+
+function assertEmailConfigured(): void {
+  if (isMockMode()) return;
+  if (process.env.MAILPIT_HTTP_URL && process.env.NODE_ENV !== "production") return;
+
+  const key = process.env.RESEND_API_KEY;
+  if (!key || key.includes("your-") || key.trim().length === 0) {
+    throw new Error(
+      "Resend API key is not configured (RESEND_API_KEY). Set DELIVERY_MOCK=true to send mock deliveries in development, or configure MAILPIT_HTTP_URL.",
+    );
+  }
+}
+
 export function renderEmailTemplate(
   title: string,
   greeting: string,
   items: DeliveryItemHighlight[],
   audioUrl?: string | null,
   durationSec?: number,
+  unsubscribeUrl?: string | null,
 ): { html: string; text: string } {
   const dateStr = new Intl.DateTimeFormat("en-US", {
     weekday: "long",
@@ -110,9 +182,10 @@ export function renderEmailTemplate(
 
   // Plain Text Version
   const textStoryLines = items.map((item, idx) => {
+    const safeUrl = safeEmailHref(item.url);
     return [
       `${idx + 1}. [${item.source.toUpperCase()}] ${item.title}`,
-      `   Link: ${item.url}`,
+      safeUrl ? `   Link: ${item.url}` : null,
       item.summary ? `   ${item.summary}` : null,
       item.whyItMatters ? `   Why it matters: ${item.whyItMatters}` : null,
     ]
@@ -120,12 +193,19 @@ export function renderEmailTemplate(
       .join("\n");
   });
 
+  // An audio link that is not a safe http(s) URL is dropped rather than
+  // rendered: it would either be a dead CTA or an injection vector.
+  const safeAudioUrl = safeEmailHref(audioUrl);
+  const safeUnsubscribeUrl = safeEmailHref(unsubscribeUrl);
+
   const text = [
     `FIRST CUP TECH — ${dateStr.toUpperCase()}`,
     `========================================`,
     greeting,
     "",
-    audioUrl ? `🎙️ Listen to your morning audio briefing: ${audioUrl} (${durationLabel})\n` : "",
+    safeAudioUrl
+      ? `🎙️ Listen to your morning audio briefing: ${safeAudioUrl} (${durationLabel})\n`
+      : "",
     "TOP INTELLIGENCE SIGNALS:",
     "------------------------",
     textStoryLines.join("\n\n"),
@@ -133,6 +213,7 @@ export function renderEmailTemplate(
     "Have a high-impact build day,",
     "The First Cup Tech Team",
     "https://firstcup.tech",
+    safeUnsubscribeUrl ? `\nUnsubscribe: ${unsubscribeUrl}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -150,6 +231,15 @@ export function renderEmailTemplate(
         ? `<p style="margin: 6px 0 0 0; font-size: 14px; color: #4b5563; line-height: 1.5;">${escapeEmailHtml(item.summary)}</p>`
         : "";
 
+      // No safe URL means no link: the title is rendered as plain text rather
+      // than wrapped in an anchor with an attacker-chosen target.
+      const safeUrl = safeEmailHref(item.url);
+      const headingHtml = safeUrl
+        ? `<a href="${safeUrl}" style="color: #0b141a; text-decoration: none;" target="_blank">
+              ${escapeEmailHtml(item.title)} &rarr;
+            </a>`
+        : escapeEmailHtml(item.title);
+
       return `
         <div style="margin-bottom: 20px; padding: 16px; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 10px;">
           <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
@@ -159,9 +249,7 @@ export function renderEmailTemplate(
             <span style="font-size: 12px; color: #9ca3af; font-weight: 600;">#${idx + 1}</span>
           </div>
           <h3 style="margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3;">
-            <a href="${escapeEmailHtml(item.url)}" style="color: #0b141a; text-decoration: none;" target="_blank">
-              ${escapeEmailHtml(item.title)} &rarr;
-            </a>
+            ${headingHtml}
           </h3>
           ${summaryHtml}
           ${whyHtml}
@@ -170,13 +258,13 @@ export function renderEmailTemplate(
     })
     .join("");
 
-  const audioCtaHtml = audioUrl
+  const audioCtaHtml = safeAudioUrl
     ? `
       <div style="margin-bottom: 24px; padding: 20px; background: linear-gradient(135deg, #111b21 0%, #202c33 100%); border-radius: 12px; text-align: center; color: #ffffff;">
         <span style="display: inline-block; font-size: 24px; margin-bottom: 6px;">☕ 🎙️</span>
         <h2 style="margin: 0 0 6px 0; font-size: 18px; font-weight: 600; color: #ffffff;">Today's Audio Briefing Ready</h2>
         <p style="margin: 0 0 16px 0; font-size: 13px; color: #8696a0;">Synthesized executive breakdown &bull; ${durationLabel}</p>
-        <a href="${escapeEmailHtml(audioUrl)}" style="display: inline-block; padding: 10px 24px; background-color: #00a884; color: #ffffff; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 24px; box-shadow: 0 4px 12px rgba(0,168,132,0.35);">
+        <a href="${safeAudioUrl}" style="display: inline-block; padding: 10px 24px; background-color: #00a884; color: #ffffff; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 24px; box-shadow: 0 4px 12px rgba(0,168,132,0.35);">
           ▶ Play Audio Brief
         </a>
       </div>
@@ -232,6 +320,13 @@ export function renderEmailTemplate(
           <a href="https://app.firstcup.tech/settings" style="color: #00a884; text-decoration: none; font-weight: 600;">Preferences</a> &bull;
           <a href="https://firstcup.tech" style="color: #00a884; text-decoration: none; font-weight: 600;">First Cup Tech</a>
         </p>
+        ${
+          safeUnsubscribeUrl
+            ? `<p style="margin: 10px 0 0 0; font-size: 11px; color: #9ca3af;">
+                 <a href="${safeUnsubscribeUrl}" style="color: #9ca3af; text-decoration: underline;">Unsubscribe from these emails</a>
+               </p>`
+            : ""
+        }
       </div>
     </div>
   </div>
@@ -246,6 +341,9 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
   readonly channel = "email" as const;
 
   get isConfigured(): boolean {
+    if (process.env.MAILPIT_HTTP_URL && process.env.NODE_ENV !== "production") {
+      return true;
+    }
     const key = process.env.RESEND_API_KEY;
     return Boolean(key && !key.includes("your-") && key.trim().length > 0);
   }
@@ -257,7 +355,11 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
   async sendText(payload: TextBriefDeliveryPayload): Promise<DeliveryResult> {
     const recipientEmail = payload.recipientId;
 
-    if (!this.isConfigured) {
+    assertEmailConfigured();
+
+    // `isMockMode()` is checked FIRST and on its own: a valid RESEND_API_KEY in
+    // the environment must not defeat an explicit `DELIVERY_MOCK=true`.
+    if (isMockMode() || !this.isConfigured) {
       workerLogger.info(
         { recipientEmail, title: payload.title },
         "[email:mock] Sending mock text briefing email",
@@ -270,22 +372,82 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
       };
     }
 
+    const subject = payload.title || "First Cup Tech — Morning Executive Brief";
+    const greeting =
+      payload.caption ||
+      `Good morning ${payload.recipientName || ""}. Here is your tech intelligence briefing for today:`;
+
+    const { html, text } = renderEmailTemplate(subject, greeting, payload.items, null);
+
+    const mailpitUrl = process.env.MAILPIT_HTTP_URL;
+    if (mailpitUrl && process.env.NODE_ENV !== "production") {
+      try {
+        const fromParsed = parseEmailSender(this.sender);
+        const res = await fetch(`${mailpitUrl.replace(/\/+$/, "")}/api/v1/send`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            From: { Name: fromParsed.name, Email: fromParsed.email },
+            To: [{ Email: recipientEmail, Name: payload.recipientName || undefined }],
+            Subject: subject,
+            Text: text,
+            HTML: html,
+          }),
+          signal: AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          workerLogger.error({ status: res.status, error: errText }, "[email] Mailpit send error");
+          return {
+            success: false,
+            channel: "email",
+            errorMessage: `Mailpit HTTP error ${res.status}: ${errText}`,
+            errorCode: "NETWORK_ERROR",
+            isPermanentFailure: false,
+            deliveredAs: "text_only",
+          };
+        }
+
+        const data = (await res.json().catch(() => ({}))) as { ID?: string };
+        workerLogger.info(
+          { recipientEmail, emailId: data.ID },
+          "[email:mailpit] Text briefing email sent successfully via Mailpit",
+        );
+        return {
+          success: true,
+          messageId: data.ID || `mailpit-${Date.now()}`,
+          channel: "email",
+          deliveredAs: "text_only",
+        };
+      } catch (err) {
+        const sanitizedMsg = sanitizeEmailLog(
+          err instanceof Error ? err.message : "Unknown Mailpit dispatch error",
+        );
+        workerLogger.error({ error: sanitizedMsg }, "[email:mailpit:exception]");
+        return {
+          success: false,
+          channel: "email",
+          errorMessage: sanitizedMsg,
+          errorCode: "NETWORK_ERROR",
+          isPermanentFailure: false,
+          deliveredAs: "text_only",
+        };
+      }
+    }
+
     try {
       const resend = new Resend(process.env.RESEND_API_KEY);
-      const subject = payload.title || "First Cup Tech — Morning Executive Brief";
-      const greeting =
-        payload.caption ||
-        `Good morning ${payload.recipientName || ""}. Here is your tech intelligence briefing for today:`;
-
-      const { html, text } = renderEmailTemplate(subject, greeting, payload.items, null);
-
-      const { data, error } = await resend.emails.send({
-        from: this.sender,
-        to: recipientEmail,
-        subject,
-        text,
-        html,
-      });
+      const { data, error } = await resend.emails.send(
+        {
+          from: this.sender,
+          to: recipientEmail,
+          subject,
+          text,
+          html,
+        },
+        { signal: AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS) },
+      );
 
       if (error) {
         const sanitizedMsg = sanitizeEmailLog(error.message || "Resend send failed");
@@ -331,7 +493,10 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
   async sendAudio(payload: AudioBriefDeliveryPayload): Promise<DeliveryResult> {
     const recipientEmail = payload.recipientId;
 
-    if (!this.isConfigured) {
+    assertEmailConfigured();
+
+    // See `sendText`: mock mode wins over a configured API key.
+    if (isMockMode() || !this.isConfigured) {
       workerLogger.info(
         { recipientEmail, audioUrl: payload.audioUrl },
         "[email:mock] Sending mock audio briefing email",
@@ -344,28 +509,89 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
       };
     }
 
+    const subject = payload.title || "First Cup Tech — Morning Audio Brief & Digest";
+    const greeting =
+      payload.caption ||
+      `Good morning ${payload.recipientName || ""}. Your audio briefing and top industry signals are ready:`;
+
+    const { html, text } = renderEmailTemplate(
+      subject,
+      greeting,
+      payload.items,
+      payload.audioUrl,
+      payload.durationSec,
+      payload.unsubscribeUrl,
+    );
+
+    const mailpitUrl = process.env.MAILPIT_HTTP_URL;
+    if (mailpitUrl && process.env.NODE_ENV !== "production") {
+      try {
+        const fromParsed = parseEmailSender(this.sender);
+        const res = await fetch(`${mailpitUrl.replace(/\/+$/, "")}/api/v1/send`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            From: { Name: fromParsed.name, Email: fromParsed.email },
+            To: [{ Email: recipientEmail, Name: payload.recipientName || undefined }],
+            Subject: subject,
+            Text: text,
+            HTML: html,
+          }),
+          signal: AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          workerLogger.error({ status: res.status, error: errText }, "[email] Mailpit send error");
+          return {
+            success: false,
+            channel: "email",
+            errorMessage: `Mailpit HTTP error ${res.status}: ${errText}`,
+            errorCode: "NETWORK_ERROR",
+            isPermanentFailure: false,
+            deliveredAs: payload.audioUrl ? "audio" : "text_only",
+          };
+        }
+
+        const data = (await res.json().catch(() => ({}))) as { ID?: string };
+        workerLogger.info(
+          { recipientEmail, emailId: data.ID },
+          "[email:mailpit] Audio briefing email sent successfully via Mailpit",
+        );
+        return {
+          success: true,
+          messageId: data.ID || `mailpit-audio-${Date.now()}`,
+          channel: "email",
+          deliveredAs: payload.audioUrl ? "audio" : "text_only",
+        };
+      } catch (err) {
+        const sanitizedMsg = sanitizeEmailLog(
+          err instanceof Error ? err.message : "Unknown Mailpit dispatch error",
+        );
+        workerLogger.error({ error: sanitizedMsg }, "[email:mailpit:exception]");
+        return {
+          success: false,
+          channel: "email",
+          errorMessage: sanitizedMsg,
+          errorCode: "NETWORK_ERROR",
+          isPermanentFailure: false,
+          deliveredAs: payload.audioUrl ? "audio" : "text_only",
+        };
+      }
+    }
+
     try {
       const resend = new Resend(process.env.RESEND_API_KEY);
-      const subject = payload.title || "First Cup Tech — Morning Audio Brief & Digest";
-      const greeting =
-        payload.caption ||
-        `Good morning ${payload.recipientName || ""}. Your audio briefing and top industry signals are ready:`;
-
-      const { html, text } = renderEmailTemplate(
-        subject,
-        greeting,
-        payload.items,
-        payload.audioUrl,
-        payload.durationSec,
+      const { data, error } = await resend.emails.send(
+        {
+          from: this.sender,
+          to: recipientEmail,
+          subject,
+          text,
+          html,
+        },
+        { signal: AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS) },
       );
-
-      const { data, error } = await resend.emails.send({
-        from: this.sender,
-        to: recipientEmail,
-        subject,
-        text,
-        html,
-      });
 
       if (error) {
         const sanitizedMsg = sanitizeEmailLog(error.message || "Resend send failed");

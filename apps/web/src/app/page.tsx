@@ -1,21 +1,19 @@
 import { createApiClient } from "@repo/api-client";
-import { Badge, Button, Card } from "@repo/ui";
-import { ArrowRight, Bot, CheckCircle2, Headphones, Play, Sparkles, Zap } from "lucide-react";
+import { Badge, Button, Card, CardDescription, CardHeader, CardTitle } from "@repo/ui";
+import {
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  Headphones,
+  Mail,
+  Send,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import Link from "next/link";
-
-interface DigestItemPreview {
-  id: string;
-  title: string;
-  source: string;
-  summary: string | null;
-  topics: string[];
-}
-
-interface LatestBriefingData {
-  title: string;
-  durationSec: number;
-  items: DigestItemPreview[];
-}
+import { AudioDigestPreview, type LatestBriefingData } from "../components/audio-digest-preview";
+import { appUrl } from "../lib/config";
 
 async function getLatestBriefing(): Promise<LatestBriefingData | null> {
   try {
@@ -44,191 +42,271 @@ async function getLatestBriefing(): Promise<LatestBriefingData | null> {
 export default async function HomePage() {
   const briefing = await getLatestBriefing();
 
-  const previewItems: DigestItemPreview[] = briefing?.items?.length
-    ? briefing.items
-    : [
-        {
-          id: "1",
-          title:
-            "DeepSeek-V3 architecture analysis: FP8 quantization and multi-head latent attention",
-          source: "hackernews",
-          summary:
-            "New technical whitepaper highlights novel mixture-of-experts (MoE) optimizations achieving 3x token throughput.",
-          topics: ["ai", "inference"],
-        },
-        {
-          id: "2",
-          title:
-            "Valkey 8.0 benchmarks demonstrate 3x throughput improvement over legacy cache engines",
-          source: "github",
-          summary:
-            "The Linux Foundation backed fork releases v8.0 with asynchronous multi-threaded I/O pipelines.",
-          topics: ["systems", "database"],
-        },
-      ];
-
-  const durationMin = briefing?.durationSec ? Math.floor(briefing.durationSec / 60) : 3;
-  const durationRemainderSec = briefing?.durationSec ? briefing.durationSec % 60 : 12;
-
   return (
     <div className="flex flex-col items-center">
-      {/* Hero Section */}
-      <section className="relative w-full overflow-hidden py-24 md:py-32 flex flex-col items-center text-center px-4">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(34,197,94,0.12),rgba(255,255,255,0))]" />
-
+      {/* ================================================================= */}
+      {/* 1. Hero Section                                                   */}
+      {/* ================================================================= */}
+      <section className="relative w-full overflow-hidden py-20 md:py-28 flex flex-col items-center text-center px-4 sm:px-6">
         <div className="relative z-10 max-w-4xl mx-auto flex flex-col items-center">
-          <Badge variant="success" className="mb-6 px-3.5 py-1 text-xs font-semibold gap-1.5">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Autonomous Daily Tech Intelligence</span>
+          <Badge
+            variant="success"
+            className="mb-6 px-3.5 py-1 text-xs font-semibold gap-2 shadow-xs"
+          >
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-accent" />
+            </span>
+            <Sparkles className="h-3.5 w-3.5 text-accent" />
+            <span>Early Access — Free Daily Tech Briefings</span>
           </Badge>
 
-          <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-foreground leading-[1.1]">
-            Synthesized Tech Briefings <span className="text-accent">Before Your First Sip.</span>
+          <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-foreground leading-[1.08]">
+            Valuable Tech News{" "}
+            <span className="text-accent block sm:inline">Before Your First Sip.</span>
           </h1>
 
           <p className="mt-6 max-w-2xl text-lg sm:text-xl text-muted-foreground leading-relaxed">
-            Stop drowning in 50 browser tabs. Every morning at 7:00 AM, First Cup reads GitHub,
-            Hacker News, and engineering blogs to produce a 3-minute executive audio briefing
-            tailored specifically to your stack.
+            First Cup does the hard part for you—hunting down the freshest, most worthwhile
+            engineering, AI, and security stories from the wild every morning and distilling them
+            into one crisp read and a 3-minute audio brief.
           </p>
 
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-            <a href="http://localhost:3001">
+            <a href={appUrl("/")}>
               <Button
                 variant="primary"
                 size="lg"
-                className="gap-2 text-base px-8 h-12 shadow-md shadow-accent/20"
+                className="gap-2 text-base px-8 h-12 shadow-md cursor-pointer"
               >
-                <span>Start 14-Day Pro Trial</span>
+                <span>Open Console</span>
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </a>
-            <Link href="/pricing">
-              <Button variant="outline" size="lg" className="h-12 px-6">
-                View Pricing
+            <a href="#preview">
+              <Button variant="outline" size="lg" className="h-12 px-6 gap-2 cursor-pointer">
+                <Headphones className="h-4 w-4 text-accent" />
+                <span>Preview Today&apos;s Brief</span>
               </Button>
-            </Link>
+            </a>
           </div>
 
-          <div className="mt-12 flex items-center gap-6 text-xs text-muted-foreground">
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-6 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-accent" /> Telegram & WhatsApp Delivery
+              <CheckCircle2 className="h-4 w-4 text-accent" /> Telegram &amp; Email Delivery
             </span>
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-accent" /> Studio Audio Voice
+              <CheckCircle2 className="h-4 w-4 text-accent" /> 3-Minute Audio Edition
             </span>
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-accent" /> Zero fluff
+              <CheckCircle2 className="h-4 w-4 text-accent" /> Zero Hype or Clickbait
             </span>
           </div>
         </div>
 
         {/* Live Audio Briefing Card Preview */}
-        <div className="relative z-10 mt-16 w-full max-w-3xl mx-auto">
-          <Card className="border-border/60 bg-card/80 backdrop-blur-xl shadow-2xl p-6 sm:p-8 text-left">
-            <div className="flex items-center justify-between border-b border-border/40 pb-4 mb-6">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent">
-                  <Headphones className="h-5 w-5" />
-                </div>
-                <div>
-                  <h4 className="font-semibold text-sm">
-                    {briefing?.title || "Today's Engineering Digest"}
-                  </h4>
-                  <p className="text-xs text-muted-foreground">
-                    Generated at 07:00 AM UTC • {durationMin}m {durationRemainderSec}s
-                  </p>
-                </div>
-              </div>
-              <Badge variant="success">Ready</Badge>
-            </div>
-
-            <div className="flex items-center gap-4 bg-muted/40 p-4 rounded-xl border border-border/30">
-              <button
-                type="button"
-                aria-label="Play sample briefing audio"
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-xs hover:bg-accent/90 active:scale-95 transition-all cursor-pointer"
-              >
-                <Play className="h-5 w-5 ml-0.5" />
-              </button>
-              <div className="flex-1 space-y-1.5">
-                <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                  <div className="h-full bg-accent w-1/3 rounded-full" />
-                </div>
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>1:04</span>
-                  <span>
-                    {durationMin}:{durationRemainderSec.toString().padStart(2, "0")}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 space-y-3">
-              {previewItems.map((item, idx) => (
-                <div key={item.id} className="p-3 rounded-lg border border-border/30 bg-muted/20">
-                  <div className="flex items-center justify-between text-xs font-semibold text-accent mb-1">
-                    <span>
-                      #{idx + 1} • {item.topics[0]?.toUpperCase() || "TECH"}
-                    </span>
-                    <span className="text-muted-foreground uppercase">{item.source}</span>
-                  </div>
-                  <p className="text-sm font-medium text-foreground">{item.title}</p>
-                </div>
-              ))}
-            </div>
-          </Card>
+        <div id="preview" className="relative z-10 mt-16 w-full max-w-3xl mx-auto scroll-mt-24">
+          <AudioDigestPreview briefing={briefing} />
         </div>
       </section>
 
-      {/* Bento Grid Feature Section */}
+      {/* ================================================================= */}
+      {/* 2. Value Proposition Grid                                         */}
+      {/* ================================================================= */}
       <section
         id="features"
         className="w-full max-w-6xl mx-auto py-24 px-4 sm:px-6 border-t border-border/40"
       >
         <div className="text-center max-w-2xl mx-auto mb-16">
           <Badge variant="outline" className="mb-4">
-            Engineered for Velocity
+            Why First Cup
           </Badge>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight">
-            Everything a Tech Leader Needs in Minutes
+          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
+            Stay Sharp Without Opening Fifty Tabs
           </h2>
+          <p className="mt-3 text-muted-foreground text-base">
+            Built for engineers, architects, and builders who want the real story behind
+            today&apos;s releases—without wading through noise.
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <Card className="hover:border-accent/40 transition-colors">
+            <CardHeader>
+              <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
+                <Clock className="h-5 w-5" />
+              </div>
+              <CardTitle>Strictly 3 Minutes</CardTitle>
+              <CardDescription>
+                One focused daily edition covering the stories that actually matter—sized for your
+                morning coffee instead of an hour of scrolling.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:border-accent/40 transition-colors">
+            <CardHeader>
+              <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
+                <Headphones className="h-5 w-5" />
+              </div>
+              <CardTitle>Listen Anywhere</CardTitle>
+              <CardDescription>
+                Every edition ships with a spoken audio briefing so you can catch up on your
+                commute, walk, or before standup.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:border-accent/40 transition-colors">
+            <CardHeader>
+              <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <CardTitle>Substance Over Noise</CardTitle>
+              <CardDescription>
+                We skip generic listicles, PR hype, and hollow announcements so you only see work
+                worth your engineering attention.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:border-accent/40 transition-colors">
+            <CardHeader>
+              <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
+                <Send className="h-5 w-5" />
+              </div>
+              <CardTitle>Telegram Delivery</CardTitle>
+              <CardDescription>
+                Connect your Telegram account once and receive the daily brief and audio note
+                directly inside your chat every morning.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:border-accent/40 transition-colors">
+            <CardHeader>
+              <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
+                <Mail className="h-5 w-5" />
+              </div>
+              <CardTitle>Clean Email Editions</CardTitle>
+              <CardDescription>
+                Prefer your inbox? Get a crisp morning summary with direct links to original sources
+                and why each story matters.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+
+          <Card className="hover:border-accent/40 transition-colors">
+            <CardHeader>
+              <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
+                <BookOpen className="h-5 w-5" />
+              </div>
+              <CardTitle>Searchable Web Archive</CardTitle>
+              <CardDescription>
+                Read today&apos;s edition or revisit past briefings anytime in the web console or
+                public briefing archive.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* 3. FAQ Grid Section                                               */}
+      {/* ================================================================= */}
+      <section className="w-full max-w-5xl mx-auto py-20 px-4 sm:px-6 border-t border-border/40">
+        <div className="text-center max-w-2xl mx-auto mb-14">
+          <Badge variant="outline" className="mb-4">
+            FAQ
+          </Badge>
+          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
+            Common Questions
+          </h2>
+          <p className="mt-3 text-muted-foreground text-sm sm:text-base">
+            Straight answers about what First Cup delivers each morning.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <Card className="p-6">
-            <div className="h-10 w-10 rounded-lg bg-accent/10 text-accent flex items-center justify-center mb-4">
-              <Bot className="h-5 w-5" />
-            </div>
-            <h3 className="font-semibold text-lg mb-2">Automated Multi-Source Crawler</h3>
-            <p className="text-sm text-muted-foreground">
-              Ingests from GitHub trending, Hacker News top stories, Substack newsletters, and major
-              tech blogs automatically.
+            <h3 className="font-semibold text-base text-foreground mb-2">
+              What kind of stories does First Cup cover?
+            </h3>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Software engineering, systems architecture, AI breakthroughs, developer tools, and
+              security advisories—filtered down to the handful of developments actually worth your
+              time today.
             </p>
           </Card>
 
           <Card className="p-6">
-            <div className="h-10 w-10 rounded-lg bg-accent/10 text-accent flex items-center justify-center mb-4">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <h3 className="font-semibold text-lg mb-2">Vector-Clustered Signal</h3>
-            <p className="text-sm text-muted-foreground">
-              Duplicate stories across sources are unified through semantic cosine embeddings,
-              eliminating repetitive headlines.
+            <h3 className="font-semibold text-base text-foreground mb-2">
+              How do I receive the daily briefing?
+            </h3>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              You can read and listen inside the web console, receive daily drops via Telegram, or
+              get the written edition delivered directly by email.
             </p>
           </Card>
 
           <Card className="p-6">
-            <div className="h-10 w-10 rounded-lg bg-accent/10 text-accent flex items-center justify-center mb-4">
-              <Zap className="h-5 w-5" />
-            </div>
-            <h3 className="font-semibold text-lg mb-2">Direct Messaging Delivery</h3>
-            <p className="text-sm text-muted-foreground">
-              Receive your morning voice notes and bullet points directly in Telegram or WhatsApp
-              before you even open your laptop.
+            <h3 className="font-semibold text-base text-foreground mb-2">
+              When does a new edition come out?
+            </h3>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              A fresh global edition is published once every morning (00:00 UTC / 6:00 AM BST) so
+              the day&apos;s top stories are waiting before you start work.
+            </p>
+          </Card>
+
+          <Card className="p-6">
+            <h3 className="font-semibold text-base text-foreground mb-2">
+              Does First Cup cost anything right now?
+            </h3>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              No. First Cup is currently in free Early Access—all daily briefings, audio editions,
+              and Telegram/email delivery are unlocked with no credit card required.
             </p>
           </Card>
         </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* 4. Final Call-to-Action Banner Card                               */}
+      {/* ================================================================= */}
+      <section className="w-full max-w-5xl mx-auto py-20 px-4 sm:px-6">
+        <Card className="relative overflow-hidden rounded-3xl border border-accent/30 bg-card p-10 md:p-16 text-center shadow-2xl">
+          <div className="relative z-10 max-w-2xl mx-auto">
+            <Badge variant="success" className="mb-6">
+              Start Your Morning Ritual
+            </Badge>
+            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground leading-tight">
+              Get Tomorrow&apos;s Briefing Ready Before You Wake Up
+            </h2>
+            <p className="mt-4 text-base sm:text-lg text-muted-foreground leading-relaxed">
+              Sign in to the console to connect Telegram or email and start receiving your daily
+              3-minute tech edition.
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+              <a href={appUrl("/")}>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="h-12 px-8 text-base gap-2 cursor-pointer shadow-md"
+                >
+                  <span>Get Started Free</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </a>
+              <Link href="/blog">
+                <Button variant="outline" size="lg" className="h-12 px-6 cursor-pointer">
+                  Read Briefing Archive
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </Card>
       </section>
     </div>
   );

@@ -31,6 +31,8 @@ export interface AudioBriefDeliveryPayload {
   items: DeliveryItemHighlight[];
   digestId?: string;
   userId?: string;
+  /** Per-recipient unsubscribe link (newsletter subscribers only). */
+  unsubscribeUrl?: string | null;
 }
 
 export interface TextBriefDeliveryPayload {
@@ -52,6 +54,35 @@ export interface DeliveryResult {
   errorCode?: DeliveryErrorCode | string;
   errorMessage?: string;
   isPermanentFailure?: boolean;
+}
+
+/**
+ * Why a delivery job completed without sending anything.
+ *
+ * Every one of these is a *state of the recipient*, not a fault of the send:
+ * re-running the job would produce exactly the same outcome. Anything else —
+ * a 5xx, a 429, a timeout, a DNS failure — is transient and has to be
+ * thrown so BullMQ retries instead of completing a job that delivered nothing.
+ */
+export type DeliverySkipReason =
+  | "user_not_found"
+  | "digest_not_found"
+  | "already_delivered"
+  | "no_chat_id"
+  | "no_email"
+  | "permanent_failure";
+
+export interface DeliverySkippedResult {
+  delivered: false;
+  reason: DeliverySkipReason;
+  /** Present for `permanent_failure`: the error that was classified permanent. */
+  error?: string;
+  errorCode?: DeliveryErrorCode | string;
+}
+
+export interface DeliverySuccessResult {
+  delivered: true;
+  messageId?: string;
 }
 
 export interface DeliveryChannelAdapter {

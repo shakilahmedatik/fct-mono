@@ -1,0 +1,53 @@
+name: Daily Edition Pipeline
+
+on:
+  schedule:
+    # 00:00 UTC (06:00 BST) — inside DeepSeek's 50% off-peak UTC discount window
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-edition-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run-daily-edition:
+    name: Generate & Deliver Daily Edition
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun Runtime
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run Direct Daily Pipeline
+        run: bun run --cwd apps/worker daily
+        env:
+          NODE_ENV: production
+          BILLING_ENABLED: "false"
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ secrets.DEEPSEEK_MODEL || 'deepseek-flash' }}
+          DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          KOKORO_ENABLED: ${{ secrets.KOKORO_ENABLED || 'true' }}
+          STORAGE_ENDPOINT: ${{ secrets.STORAGE_ENDPOINT }}
+          STORAGE_ACCESS_KEY_ID: ${{ secrets.STORAGE_ACCESS_KEY_ID }}
+          STORAGE_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_ACCESS_KEY }}
+          STORAGE_BUCKET: ${{ secrets.STORAGE_BUCKET || 'first-cup-tech-audio' }}
+          STORAGE_REGION: ${{ secrets.STORAGE_REGION || 'auto' }}
+          STORAGE_PUBLIC_BASE_URL: ${{ secrets.STORAGE_PUBLIC_BASE_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM: ${{ secrets.RESEND_FROM || 'First Cup Tech <brief@firstcup.tech>' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_BOT_USERNAME: ${{ secrets.TELEGRAM_BOT_USERNAME || 'firstcuptech_bot' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UNSUBSCRIBE_URL_BASE: ${{ secrets.UNSUBSCRIBE_URL_BASE || 'https://firstcup.tech/unsubscribe' }}

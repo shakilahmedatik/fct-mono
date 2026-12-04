@@ -1,4 +1,14 @@
-import { boolean, index, integer, pgTable, real, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import { audioStatusEnum, digestStatusEnum } from "./enums";
 import { stories } from "./stories";
 import { users } from "./users";
@@ -23,7 +33,10 @@ export const digests = pgTable(
     degraded: boolean("degraded").default(false).notNull(),
   },
   (table) => [
-    index("digest_user_id_digest_date_idx").on(table.userId, table.digestDate),
+    uniqueIndex("digest_user_id_digest_date_idx").on(table.userId, table.digestDate),
+    uniqueIndex("digest_master_digest_date_idx")
+      .on(table.digestDate)
+      .where(sql`${table.isMaster} = true`),
     index("digest_digest_date_idx").on(table.digestDate),
     index("digest_status_idx").on(table.status),
     index("digest_cohort_key_idx").on(table.cohortKey),
@@ -53,6 +66,8 @@ export const digestItems = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    // `digest_id` is the leading column of this index, so the joins on
+    // digest_item -> digest are index-backed.
     index("digest_item_digest_id_position_idx").on(table.digestId, table.position),
     index("digest_item_story_id_idx").on(table.storyId),
     index("digest_item_url_idx").on(table.url),
@@ -77,3 +92,40 @@ export const audioBriefs = pgTable("audio_brief", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Per-recipient delivery outcome for a digest.
+ *
+ * A single global daily digest is delivered to many subscribers across
+ * Telegram and email, so delivery status cannot live on `audio_brief` alone.
+ * The unique index on `(digest_id, user_id, channel)` enforces idempotency per
+ * subscriber and channel.
+ */
+export const deliveryAttempts = pgTable(
+  "delivery_attempt",
+  {
+    id: text("id").primaryKey(),
+    digestId: text("digest_id")
+      .notNull()
+      .references(() => digests.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull(),
+    status: text("status").default("pending").notNull(),
+    messageId: text("message_id"),
+    errorMessage: text("error_message"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("delivery_attempt_digest_user_channel_idx").on(
+      table.digestId,
+      table.userId,
+      table.channel,
+    ),
+    index("delivery_attempt_user_id_idx").on(table.userId),
+    index("delivery_attempt_status_idx").on(table.status),
+  ],
+);
