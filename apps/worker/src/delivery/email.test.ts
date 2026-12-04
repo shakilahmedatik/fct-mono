@@ -58,8 +58,8 @@ describe("Email Delivery Adapter", () => {
       expect(html).toContain("First Cup Tech");
       expect(html).toContain("TypeScript 5.8 Beta");
       expect(html).toContain("Why it matters:");
-      expect(html).toContain("#00a884"); // WhatsApp emerald green brand token
-      expect(html).toContain("Play Audio Brief");
+      expect(html).toContain("#10b981"); // First Cup emerald brand token
+      expect(html).toContain("Listen Now");
 
       expect(text).toContain("TypeScript 5.8 Beta");
       expect(text).toContain("Listen to your morning audio briefing");

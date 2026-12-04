@@ -218,37 +218,35 @@ export function renderEmailTemplate(
     .filter(Boolean)
     .join("\n");
 
-  // Rich WhatsApp-inspired HTML Version
+  // Branded HTML Edition
   const storyHtmlCards = items
     .map((item, idx) => {
       const whyHtml = item.whyItMatters
-        ? `<div style="margin-top: 8px; padding: 8px 12px; background-color: #f0fdf4; border-left: 3px solid #00a884; border-radius: 4px; font-size: 13px; color: #166534; line-height: 1.4;">
+        ? `<div style="margin-top: 10px; padding: 10px 12px; background-color: #ecfdf5; border-left: 3px solid #10b981; border-radius: 6px; font-size: 13px; color: #065f46; line-height: 1.5;">
              <strong>Why it matters:</strong> ${escapeEmailHtml(item.whyItMatters)}
            </div>`
         : "";
 
       const summaryHtml = item.summary
-        ? `<p style="margin: 6px 0 0 0; font-size: 14px; color: #4b5563; line-height: 1.5;">${escapeEmailHtml(item.summary)}</p>`
+        ? `<p style="margin: 8px 0 0 0; font-size: 14px; color: #3f3f46; line-height: 1.55;">${escapeEmailHtml(item.summary)}</p>`
         : "";
 
-      // No safe URL means no link: the title is rendered as plain text rather
-      // than wrapped in an anchor with an attacker-chosen target.
       const safeUrl = safeEmailHref(item.url);
       const headingHtml = safeUrl
-        ? `<a href="${safeUrl}" style="color: #0b141a; text-decoration: none;" target="_blank">
+        ? `<a href="${safeUrl}" style="color: #09090b; text-decoration: none;" target="_blank" rel="noopener noreferrer">
               ${escapeEmailHtml(item.title)} &rarr;
             </a>`
         : escapeEmailHtml(item.title);
 
       return `
-        <div style="margin-bottom: 20px; padding: 16px; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 10px;">
-          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-            <span style="display: inline-block; padding: 2px 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; background-color: #f3f4f6; color: #374151; border-radius: 4px;">
+        <div style="margin-bottom: 16px; padding: 18px; background-color: #ffffff; border: 1px solid #e4e4e7; border-radius: 12px;">
+          <div style="margin-bottom: 8px;">
+            <span style="display: inline-block; padding: 3px 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; background-color: #f4f4f5; color: #3f3f46; border-radius: 5px;">
               ${escapeEmailHtml(item.source)}
             </span>
-            <span style="font-size: 12px; color: #9ca3af; font-weight: 600;">#${idx + 1}</span>
+            <span style="margin-left: 6px; font-size: 12px; color: #71717a; font-weight: 600;">#${idx + 1}</span>
           </div>
-          <h3 style="margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3;">
+          <h3 style="margin: 0; font-size: 16px; font-weight: 700; line-height: 1.35;">
             ${headingHtml}
           </h3>
           ${summaryHtml}
@@ -260,12 +258,12 @@ export function renderEmailTemplate(
 
   const audioCtaHtml = safeAudioUrl
     ? `
-      <div style="margin-bottom: 24px; padding: 20px; background: linear-gradient(135deg, #111b21 0%, #202c33 100%); border-radius: 12px; text-align: center; color: #ffffff;">
-        <span style="display: inline-block; font-size: 24px; margin-bottom: 6px;">☕ 🎙️</span>
-        <h2 style="margin: 0 0 6px 0; font-size: 18px; font-weight: 600; color: #ffffff;">Today's Audio Briefing Ready</h2>
-        <p style="margin: 0 0 16px 0; font-size: 13px; color: #8696a0;">Synthesized executive breakdown &bull; ${durationLabel}</p>
-        <a href="${safeAudioUrl}" style="display: inline-block; padding: 10px 24px; background-color: #00a884; color: #ffffff; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 24px; box-shadow: 0 4px 12px rgba(0,168,132,0.35);">
-          ▶ Play Audio Brief
+      <div style="margin-bottom: 24px; padding: 22px; background-color: #09090b; border: 1px solid #27272a; border-radius: 14px; text-align: center; color: #ffffff;">
+        <span style="display: inline-block; padding: 4px 10px; margin-bottom: 10px; border-radius: 9999px; background-color: #064e3b; border: 1px solid #10b981; color: #6ee7b7; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Audio Briefing &bull; ${escapeEmailHtml(durationLabel)}</span>
+        <h2 style="margin: 0 0 8px 0; font-size: 18px; font-weight: 700; color: #fafafa;">Today's Spoken Briefing Is Ready</h2>
+        <p style="margin: 0 0 18px 0; font-size: 13px; color: #a1a1aa;">Listen in 3 minutes or read the highlights below.</p>
+        <a href="${safeAudioUrl}" style="display: inline-block; padding: 11px 24px; background-color: #10b981; color: #052e16; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 10px;">
+          Listen Now &rarr;
         </a>
       </div>
     `
@@ -273,24 +271,23 @@ export function renderEmailTemplate(
 
   const html = `
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeEmailHtml(title)}</title>
 </head>
-<body style="margin: 0; padding: 0; background-color: #efeae2; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #111b21;">
-  <div style="max-width: 600px; margin: 30px auto; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
-    <!-- Top Emerald Header Bar -->
-    <div style="background-color: #00a884; padding: 20px 24px; color: #ffffff;">
+<body style="margin: 0; padding: 0; background-color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #09090b;">
+  <div style="max-width: 600px; margin: 28px auto; background-color: #ffffff; border: 1px solid #e4e4e7; border-radius: 16px; overflow: hidden;">
+    <div style="background-color: #09090b; padding: 22px 26px; border-bottom: 3px solid #10b981; color: #ffffff;">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td>
-            <h1 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; color: #ffffff;">First Cup Tech</h1>
-            <p style="margin: 2px 0 0 0; font-size: 12px; color: #d1fae5; font-weight: 500;">Executive Morning Intelligence</p>
+            <h1 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; color: #fafafa;">First Cup <span style="color: #10b981;">Tech</span></h1>
+            <p style="margin: 3px 0 0 0; font-size: 12px; color: #a1a1aa; font-weight: 500;">Daily Curated Engineering Intelligence</p>
           </td>
           <td align="right">
-            <span style="font-size: 12px; background-color: rgba(255,255,255,0.2); padding: 4px 10px; border-radius: 20px; font-weight: 600;">
+            <span style="font-size: 11px; background-color: #18181b; border: 1px solid #27272a; color: #d4d4d8; padding: 5px 10px; border-radius: 9999px; font-weight: 600;">
               ${escapeEmailHtml(dateStr)}
             </span>
           </td>
@@ -298,27 +295,25 @@ export function renderEmailTemplate(
       </table>
     </div>
 
-    <!-- Main Content Container -->
-    <div style="padding: 24px; background-color: #f7f8fa;">
-      <p style="margin: 0 0 18px 0; font-size: 15px; color: #374151; line-height: 1.5;">
+    <div style="padding: 24px 26px; background-color: #fafafa;">
+      <p style="margin: 0 0 18px 0; font-size: 15px; color: #27272a; line-height: 1.55;">
         ${escapeEmailHtml(greeting)}
       </p>
 
       ${audioCtaHtml}
 
-      <div style="margin-bottom: 12px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #6b7280;">
-        Top Stories & Technical Signals
+      <div style="margin-bottom: 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #71717a;">
+        Top Stories &amp; Analysis
       </div>
 
       ${storyHtmlCards}
 
-      <!-- Bottom Signature -->
-      <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid #e5e7eb; font-size: 13px; color: #6b7280; text-align: center;">
-        <p style="margin: 0 0 6px 0;">Have a high-impact build day!</p>
+      <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid #e4e4e7; font-size: 13px; color: #71717a; text-align: center;">
+        <p style="margin: 0 0 8px 0; color: #52525b;">Have a great build day.</p>
         <p style="margin: 0; font-size: 12px;">
-          <a href="https://app.firstcup.tech" style="color: #00a884; text-decoration: none; font-weight: 600;">Dashboard</a> &bull;
-          <a href="https://app.firstcup.tech/settings" style="color: #00a884; text-decoration: none; font-weight: 600;">Preferences</a> &bull;
-          <a href="https://firstcup.tech" style="color: #00a884; text-decoration: none; font-weight: 600;">First Cup Tech</a>
+          <a href="https://app.firstcup.tech" style="color: #059669; text-decoration: none; font-weight: 600;">Dashboard</a> &bull;
+          <a href="https://app.firstcup.tech/preferences" style="color: #059669; text-decoration: none; font-weight: 600;">Preferences</a> &bull;
+          <a href="https://firstcup.tech" style="color: #059669; text-decoration: none; font-weight: 600;">First Cup Tech</a>
         </p>
         ${
           safeUnsubscribeUrl

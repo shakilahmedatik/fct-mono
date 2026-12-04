@@ -208,7 +208,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
       // Audio card title and badge (handles HTML entity &#x27;)
       expect(inspector.contains(/Today(?:'|&#x27;|&apos;)s Audio Digest/)).toBeTrue();
-      expect(inspector.contains("Studio Kokoro Voice")).toBeTrue();
+      expect(inspector.contains("Daily Audio Brief")).toBeTrue();
 
       // Controls
       expect(inspector.contains('aria-label="Play briefing audio"')).toBeTrue();
@@ -486,15 +486,15 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
   // Area 2: Preferences State & Form Controls
   // =========================================================================
   describe("Area 2: Preferences State", () => {
-    test("2.1 PreferencesPage initial render mounts all 4 sections with 4 of 7 topics active", () => {
+    test("2.1 PreferencesPage initial render mounts real settings sections with 4 of 7 topics active", () => {
       const inspector = inspectHtml(el(ThemeProvider, null, el(PreferencesPage)));
 
       expect(inspector.contains("Subscriber Preferences")).toBeTrue();
-      expect(inspector.contains("Tracked Tech Topics")).toBeTrue();
+      expect(inspector.contains("Topic Interests")).toBeTrue();
       expect(inspector.contains("4 of 7 Active")).toBeTrue();
-      expect(inspector.contains(/Delivery Cadence (&amp;|&) Schedule/)).toBeTrue();
-      expect(inspector.contains("Executive Voice Briefing")).toBeTrue();
-      expect(inspector.contains(/Dispatch Channels (&amp;|&) Integrations/)).toBeTrue();
+      expect(inspector.contains("Global Dispatch Schedule")).toBeTrue();
+      expect(inspector.contains("Daily Audio Briefing")).toBeTrue();
+      expect(inspector.contains("Delivery Channels")).toBeTrue();
       expect(inspector.contains("Reset Defaults")).toBeTrue();
       expect(inspector.contains("Save Preferences")).toBeTrue();
     });
@@ -577,7 +577,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
       }
     });
 
-    test("2.6 Master audio switch conditionally unmounts voice persona and playback velocity selectors", () => {
+    test("2.6 Master audio switch conditionally unmounts playback velocity selector", () => {
       const preferencesSrc = fs.readFileSync(
         path.join(APPS_PATH, "console/src/app/(app)/preferences/page.tsx"),
         "utf8",
@@ -585,7 +585,6 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
       // Verify conditional rendering in JSX: {audioEnabled && (<CardContent ...>)}
       expect(preferencesSrc.includes("{audioEnabled && (")).toBeTrue();
-      expect(preferencesSrc.includes('id="voice-persona"')).toBeTrue();
       expect(preferencesSrc.includes('id="playback-speed"')).toBeTrue();
       expect(preferencesSrc.includes("setAudioEnabled")).toBeTrue();
     });

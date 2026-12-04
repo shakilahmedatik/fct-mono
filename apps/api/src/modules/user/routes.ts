@@ -61,7 +61,10 @@ export const userRouter = new Hono<AppBindings>()
   .post("/telegram-link", async (c) => {
     const user = c.get("user");
     const token = createTelegramLinkToken(user.id);
-    const botUsername = process.env.TELEGRAM_BOT_USERNAME || "firstcuptech_bot";
+    const botUsername = (process.env.TELEGRAM_BOT_USERNAME || "first_cup_tech_bot").replace(
+      /^@/,
+      "",
+    );
     return c.json({
       token,
       botUsername,

@@ -473,7 +473,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
       const prefHtml = renderToStaticMarkup(el(ThemeProvider, null, el(PreferencesPage)));
       expect(prefHtml.includes("Subscriber Preferences")).toBeTrue();
-      expect(prefHtml.includes("Tracked Tech Topics")).toBeTrue();
+      expect(prefHtml.includes("Topic Interests")).toBeTrue();
 
       const billHtml = renderToStaticMarkup(el(ThemeProvider, null, el(BillingClient)));
       // Under SSR the effect that loads the subscription has not run, so the
@@ -635,10 +635,10 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
       // Verify conditional descriptions
       expect(
-        loginSrc.includes('"Start your 14-day trial of executive intelligence briefs."'),
+        loginSrc.includes('"Create your free account for daily engineering and audio briefings."'),
       ).toBeTrue();
       expect(
-        loginSrc.includes('"Access your personalized executive tech intelligence console."'),
+        loginSrc.includes('"Sign in to access your daily tech and audio briefings."'),
       ).toBeTrue();
 
       // Verify Name field appears only in register mode

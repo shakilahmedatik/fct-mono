@@ -433,7 +433,7 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       const invalidMeta = await generateMetadata({
         params: Promise.resolve({ slug: "non-existent-slug" }),
       });
-      expect(invalidMeta.title).toBe("Article Not Found — First Cup Tech");
+      expect(invalidMeta.title).toBe("Briefing Not Found");
     });
   });
 

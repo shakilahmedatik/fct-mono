@@ -233,7 +233,10 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
 
     test("1.3 Metadata configuration: exports compliant title and description", () => {
       expect(metadata).toBeDefined();
-      expect(metadata.title).toBe("First Cup Admin — Command Center");
+      expect(metadata.title).toEqual({
+        default: "First Cup Admin — Operations Center",
+        template: "%s | First Cup Admin",
+      });
       expect(metadata.description).toBe(
         "Platform operations, pipeline status, and user management.",
       );
@@ -275,7 +278,9 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
 
       // Verify main container
       expect(
-        inspector.contains('<main class="flex-1 p-6 md:p-10 max-w-6xl overflow-y-auto w-full">'),
+        inspector.contains(
+          '<main class="flex-1 min-w-0 w-full p-4 sm:p-6 lg:p-8 overflow-y-auto">',
+        ),
       ).toBeTrue();
       expect(inspector.contains('id="child-workspace"')).toBeTrue();
     });

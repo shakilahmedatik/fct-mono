@@ -22,7 +22,7 @@ export function AdminShell({ children }: AdminShellProps) {
     <ProfileProvider>
       <div className="min-h-screen bg-background text-foreground antialiased flex flex-col md:flex-row w-full">
         <AdminSidebar />
-        <main className="flex-1 p-6 md:p-10 max-w-6xl overflow-y-auto w-full">{children}</main>
+        <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:p-8 overflow-y-auto">{children}</main>
       </div>
     </ProfileProvider>
   );

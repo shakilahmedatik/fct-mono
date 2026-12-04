@@ -3,9 +3,19 @@ import type { Metadata } from "next";
 import { BlogIndexClient, type BlogPostItem } from "./blog-index-client";
 
 export const metadata: Metadata = {
-  title: "Intelligence & Architecture Briefings — First Cup Tech",
+  title: "Daily Briefings & Archive",
   description:
-    "Curated technology briefings, architecture deep-dives, and AI engineering analysis synthesized for tech leaders.",
+    "Browse daily curated technology briefings, engineering takeaways, and security digests from First Cup Tech.",
+  alternates: {
+    canonical: "/blog",
+  },
+  openGraph: {
+    title: "Daily Briefings & Archive | First Cup Tech",
+    description:
+      "Curated daily technology briefings and engineering analysis published every morning.",
+    url: "/blog",
+    type: "website",
+  },
 };
 
 type BlogPostsResult = { posts: BlogPostItem[]; error?: string };

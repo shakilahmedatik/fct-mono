@@ -4,9 +4,11 @@ import { ac, roles } from "@repo/shared-types/permissions";
 import { betterAuth } from "better-auth";
 import { admin, twoFactor } from "better-auth/plugins";
 import { sendTransactionalEmail } from "./lib/auth-email";
+import { renderBrandedActionEmail } from "./lib/email-templates";
 import { getAllowedOrigins } from "./lib/origins";
 
 const isProd = process.env.NODE_ENV === "production";
+const authBaseUrl = process.env.BETTER_AUTH_URL?.replace(/\/$/, "");
 
 /**
  * Session cookie domain.
@@ -45,16 +47,47 @@ export const auth = betterAuth({
     },
   },
   trustedOrigins: getAllowedOrigins(),
+  socialProviders: {
+    ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? {
+          google: {
+            clientId: process.env.GOOGLE_CLIENT_ID,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+            ...(authBaseUrl ? { redirectURI: `${authBaseUrl}/api/auth/callback/google` } : {}),
+          },
+        }
+      : {}),
+    ...(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
+      ? {
+          github: {
+            clientId: process.env.GITHUB_CLIENT_ID,
+            clientSecret: process.env.GITHUB_CLIENT_SECRET,
+            ...(authBaseUrl ? { redirectURI: `${authBaseUrl}/api/auth/callback/github` } : {}),
+          },
+        }
+      : {}),
+  },
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
     async sendResetPassword({ user, url }) {
+      const { html, text } = renderBrandedActionEmail({
+        preheader: "Reset your First Cup Tech password.",
+        badge: "Account Security",
+        heading: "Reset your password",
+        greeting: `Hi ${user.name || "there"},`,
+        body: "We received a request to reset the password for your First Cup Tech account. Use the button below to choose a new password.",
+        ctaLabel: "Reset Password",
+        ctaUrl: url,
+        footerNote:
+          "If you did not request a password reset, you can safely ignore this email and your current password will stay active.",
+      });
       void sendTransactionalEmail({
         to: user.email,
-        subject: "Reset your First Cup password",
-        text: `Hi ${user.name || "there"},\n\nUse the link below to reset your First Cup password:\n${url}\n\nIf you did not request a password reset, you can safely ignore this email.`,
-        html: `<p>Hi ${user.name || "there"},</p><p>Click the link below to reset your First Cup password:</p><p><a href="${url}">Reset password</a></p><p>If you did not request a password reset, you can safely ignore this email.</p>`,
+        subject: "Reset your First Cup Tech password",
+        text,
+        html,
       });
     },
   },
@@ -62,11 +95,21 @@ export const auth = betterAuth({
     sendOnSignUp: true,
     autoSignInAfterVerification: true,
     async sendVerificationEmail({ user, url }) {
+      const { html, text } = renderBrandedActionEmail({
+        preheader: "Verify your email address to activate your First Cup Tech briefings.",
+        badge: "Email Verification",
+        heading: "Confirm your email address",
+        greeting: `Welcome to First Cup Tech, ${user.name || "there"}!`,
+        body: "Confirm your email address below to activate your account and receive your morning engineering and audio briefings.",
+        ctaLabel: "Verify Email Address",
+        ctaUrl: url,
+        footerNote: "If you did not create a First Cup Tech account, no further action is needed.",
+      });
       void sendTransactionalEmail({
         to: user.email,
-        subject: "Verify your First Cup email address",
-        text: `Hi ${user.name || "there"},\n\nPlease verify your email address for First Cup by clicking the link below:\n${url}\n\nThank you!`,
-        html: `<p>Hi ${user.name || "there"},</p><p>Please verify your email address for First Cup by clicking the link below:</p><p><a href="${url}">Verify email address</a></p>`,
+        subject: "Confirm your First Cup Tech email address",
+        text,
+        html,
       });
     },
   },

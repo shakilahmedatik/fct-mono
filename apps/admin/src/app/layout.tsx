@@ -4,8 +4,15 @@ import type { Metadata } from "next";
 import { AdminShell } from "../components/admin-shell";
 
 export const metadata: Metadata = {
-  title: "First Cup Admin — Command Center",
+  title: {
+    default: "First Cup Admin — Operations Center",
+    template: "%s | First Cup Admin",
+  },
   description: "Platform operations, pipeline status, and user management.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

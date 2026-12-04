@@ -16,6 +16,12 @@ export const authRouter = new Hono<AppBindings>()
     const session = c.get("session");
     return c.json({ user, session });
   })
+  .get("/providers", (c) =>
+    c.json({
+      google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+      github: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
+    }),
+  )
   // Strict per-route rate limits on credential & account-recovery endpoints so
   // brute-force login, TOTP guessing, and reset-email flooding cannot ride the
   // global 120 req/min budget.

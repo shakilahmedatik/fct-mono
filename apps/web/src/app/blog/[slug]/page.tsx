@@ -111,12 +111,30 @@ export async function generateMetadata({ params }: BlogPostDetailProps): Promise
   const post = await getBlogPost(slug);
   if (!post) {
     return {
-      title: "Article Not Found — First Cup Tech",
+      title: "Briefing Not Found",
+      robots: { index: false, follow: false },
     };
   }
   return {
-    title: `${post.title} — First Cup Tech`,
+    title: post.title,
     description: post.excerpt,
+    keywords: post.tags,
+    alternates: {
+      canonical: `/blog/${post.slug}`,
+    },
+    openGraph: {
+      type: "article",
+      title: post.title,
+      description: post.excerpt,
+      url: `/blog/${post.slug}`,
+      publishedTime: post.publishedAt,
+      tags: post.tags,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: post.title,
+      description: post.excerpt,
+    },
   };
 }
 

@@ -1,11 +1,9 @@
 "use client";
 
 import { authClient } from "@repo/api-client";
-import { isBackOfficeRole } from "@repo/shared-types/permissions";
 import {
   Alert,
   AlertDescription,
-  AlertTitle,
   Badge,
   Button,
   Card,
@@ -17,16 +15,7 @@ import {
   Label,
   Switch,
 } from "@repo/ui";
-import {
-  CheckCircle2,
-  KeyRound,
-  Laptop,
-  LogOut,
-  MailCheck,
-  Shield,
-  ShieldAlert,
-  Trash2,
-} from "lucide-react";
+import { KeyRound, Laptop, LogOut, MailCheck, Trash2 } from "lucide-react";
 import * as React from "react";
 import { useProfile } from "../../../lib/use-profile";
 
@@ -40,7 +29,7 @@ interface ActiveSessionItem {
 }
 
 export default function SecurityPage() {
-  const { profile, isLoading: profileLoading, refresh: refreshProfile } = useProfile();
+  const { profile, isLoading: profileLoading } = useProfile();
 
   // Email verification state
   const [verifySending, setVerifySending] = React.useState(false);
@@ -55,17 +44,6 @@ export default function SecurityPage() {
   const [revokeOthersOnPwd, setRevokeOthersOnPwd] = React.useState(true);
   const [pwdSaving, setPwdSaving] = React.useState(false);
   const [pwdFeedback, setPwdFeedback] = React.useState<{
-    type: "success" | "destructive";
-    message: string;
-  } | null>(null);
-
-  // Two-factor state
-  const [twoFactorPassword, setTwoFactorPassword] = React.useState("");
-  const [totpUri, setTotpUri] = React.useState<string | null>(null);
-  const [backupCodes, setBackupCodes] = React.useState<string[]>([]);
-  const [totpVerifyCode, setTotpVerifyCode] = React.useState("");
-  const [twoFactorBusy, setTwoFactorBusy] = React.useState(false);
-  const [twoFactorFeedback, setTwoFactorFeedback] = React.useState<{
     type: "success" | "destructive";
     message: string;
   } | null>(null);
@@ -170,99 +148,6 @@ export default function SecurityPage() {
     }
   };
 
-  const handleEnableTwoFactor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setTwoFactorBusy(true);
-    setTwoFactorFeedback(null);
-    try {
-      const res = await authClient.twoFactor.enable({
-        password: twoFactorPassword,
-      });
-      if (res.error || !res.data) {
-        setTwoFactorFeedback({
-          type: "destructive",
-          message: res.error?.message || "Could not start 2FA enrollment.",
-        });
-      } else {
-        const data = res.data as { totpURI?: string; backupCodes?: string[] };
-        setTotpUri(data.totpURI ?? null);
-        setBackupCodes(Array.isArray(data.backupCodes) ? data.backupCodes : []);
-        setTwoFactorPassword("");
-      }
-    } catch {
-      setTwoFactorFeedback({
-        type: "destructive",
-        message: "Connection error while starting 2FA enrollment.",
-      });
-    } finally {
-      setTwoFactorBusy(false);
-    }
-  };
-
-  const handleVerifyTwoFactorSetup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setTwoFactorBusy(true);
-    setTwoFactorFeedback(null);
-    try {
-      const res = await authClient.twoFactor.verifyTotp({
-        code: totpVerifyCode.trim(),
-      });
-      if (res.error) {
-        setTwoFactorFeedback({
-          type: "destructive",
-          message: res.error.message || "Invalid authenticator code.",
-        });
-      } else {
-        setTotpUri(null);
-        setTotpVerifyCode("");
-        setTwoFactorFeedback({
-          type: "success",
-          message: "Two-factor authentication is now enabled on your account.",
-        });
-        refreshProfile();
-      }
-    } catch {
-      setTwoFactorFeedback({
-        type: "destructive",
-        message: "Connection error while verifying TOTP code.",
-      });
-    } finally {
-      setTwoFactorBusy(false);
-    }
-  };
-
-  const handleDisableTwoFactor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setTwoFactorBusy(true);
-    setTwoFactorFeedback(null);
-    try {
-      const res = await authClient.twoFactor.disable({
-        password: twoFactorPassword,
-      });
-      if (res.error) {
-        setTwoFactorFeedback({
-          type: "destructive",
-          message: res.error.message || "Could not disable 2FA.",
-        });
-      } else {
-        setTwoFactorPassword("");
-        setBackupCodes([]);
-        setTwoFactorFeedback({
-          type: "success",
-          message: "Two-factor authentication has been disabled.",
-        });
-        refreshProfile();
-      }
-    } catch {
-      setTwoFactorFeedback({
-        type: "destructive",
-        message: "Connection error while disabling 2FA.",
-      });
-    } finally {
-      setTwoFactorBusy(false);
-    }
-  };
-
   const handleRevokeSession = async (token: string) => {
     setRevokingToken(token);
     setSessionsFeedback(null);
@@ -304,28 +189,14 @@ export default function SecurityPage() {
     }
   };
 
-  const isStaff = isBackOfficeRole(profile?.role);
-
   return (
-    <div className="space-y-8 pb-12">
+    <div className="space-y-8 pb-12 w-full">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Security &amp; Sessions</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Manage email verification, password credentials, two-factor authentication, and active
-          devices.
+          Manage email verification, password credentials, and active devices.
         </p>
       </div>
-
-      {isStaff && !profile?.twoFactorEnabled && (
-        <Alert variant="warning">
-          <ShieldAlert className="h-4 w-4" />
-          <AlertTitle>Back-office account recommendation</AlertTitle>
-          <AlertDescription>
-            Your account holds the <strong>{profile?.role}</strong> role. Enable two-factor
-            authentication below to protect administrative access.
-          </AlertDescription>
-        </Alert>
-      )}
 
       {/* Email Verification */}
       <Card>
@@ -369,148 +240,6 @@ export default function SecurityPage() {
             </div>
           </CardContent>
         )}
-      </Card>
-
-      {/* Two-Factor Authentication */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <div className="space-y-1">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Shield className="h-4 w-4 text-accent" />
-              <span>Two-Factor Authentication (TOTP)</span>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Require a 6-digit code from an authenticator app when signing in.
-            </CardDescription>
-          </div>
-          <Badge variant={profile?.twoFactorEnabled ? "success" : "secondary"}>
-            {profile?.twoFactorEnabled ? "Enabled" : "Disabled"}
-          </Badge>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {twoFactorFeedback && (
-            <Alert variant={twoFactorFeedback.type} className="text-xs py-2.5">
-              <AlertDescription>{twoFactorFeedback.message}</AlertDescription>
-            </Alert>
-          )}
-
-          {backupCodes.length > 0 && (
-            <Alert variant="info" className="text-xs">
-              <CheckCircle2 className="h-4 w-4" />
-              <AlertTitle>Save your recovery backup codes</AlertTitle>
-              <AlertDescription>
-                Store these single-use codes in a password manager. Each code can be used once if
-                you lose access to your authenticator app:
-                <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-[11px] bg-background/70 p-2.5 rounded border border-border">
-                  {backupCodes.map((code) => (
-                    <span key={code}>{code}</span>
-                  ))}
-                </div>
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {totpUri ? (
-            <form onSubmit={handleVerifyTwoFactorSetup} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label>Authenticator Setup URI</Label>
-                <p className="text-xs text-muted-foreground">
-                  Add this key or URI to your authenticator app (1Password, Google Authenticator,
-                  Authy), then enter the 6-digit code below to activate 2FA:
-                </p>
-                <code className="block break-all rounded border border-border bg-muted/50 p-2.5 text-[11px] font-mono">
-                  {totpUri}
-                </code>
-              </div>
-              <div className="space-y-1.5 max-w-xs">
-                <Label htmlFor="totp-verify-code" required>
-                  6-Digit Verification Code
-                </Label>
-                <Input
-                  id="totp-verify-code"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="123456"
-                  value={totpVerifyCode}
-                  onChange={(e) => setTotpVerifyCode(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  isLoading={twoFactorBusy}
-                  className="cursor-pointer"
-                >
-                  Verify &amp; Activate
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setTotpUri(null)}
-                  className="cursor-pointer"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          ) : profile?.twoFactorEnabled ? (
-            <form onSubmit={handleDisableTwoFactor} className="space-y-3 max-w-sm">
-              <div className="space-y-1.5">
-                <Label htmlFor="disable-2fa-pwd" required>
-                  Confirm Password to Disable 2FA
-                </Label>
-                <Input
-                  id="disable-2fa-pwd"
-                  type="password"
-                  placeholder="••••••••"
-                  value={twoFactorPassword}
-                  onChange={(e) => setTwoFactorPassword(e.target.value)}
-                  autoComplete="current-password"
-                  required
-                />
-              </div>
-              <Button
-                type="submit"
-                variant="destructive"
-                size="sm"
-                isLoading={twoFactorBusy}
-                className="cursor-pointer"
-              >
-                Disable Two-Factor Authentication
-              </Button>
-            </form>
-          ) : (
-            <form onSubmit={handleEnableTwoFactor} className="space-y-3 max-w-sm">
-              <div className="space-y-1.5">
-                <Label htmlFor="enable-2fa-pwd" required>
-                  Confirm Password to Enable 2FA
-                </Label>
-                <Input
-                  id="enable-2fa-pwd"
-                  type="password"
-                  placeholder="••••••••"
-                  value={twoFactorPassword}
-                  onChange={(e) => setTwoFactorPassword(e.target.value)}
-                  autoComplete="current-password"
-                  required
-                />
-              </div>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                isLoading={twoFactorBusy}
-                className="cursor-pointer"
-              >
-                Set Up Two-Factor Authentication
-              </Button>
-            </form>
-          )}
-        </CardContent>
       </Card>
 
       {/* Change Password */}

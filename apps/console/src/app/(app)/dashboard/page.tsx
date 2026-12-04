@@ -2,6 +2,9 @@
 
 import { createApiClient } from "@repo/api-client";
 import { isBillingEnabled } from "@repo/shared-types/entitlements";
+import { Badge, Button, Card } from "@repo/ui";
+import { ExternalLink, RefreshCw, Send, X } from "lucide-react";
+import Link from "next/link";
 import * as React from "react";
 import { useProfile } from "../../../lib/use-profile";
 import { AudioDigestPlayer } from "./components/audio-digest-player";
@@ -13,6 +16,7 @@ import type { DigestDetail, DigestItem } from "./components/types";
 
 const SPEED_OPTIONS = [1.0, 1.25, 1.5, 2.0];
 const SAVED_STORIES_STORAGE_KEY = "fc-saved-story-ids";
+const TELEGRAM_GUIDE_DISMISSED_KEY = "fc-telegram-guide-dismissed";
 
 export default function DashboardPage() {
   const [digest, setDigest] = React.useState<DigestDetail | null>(null);
@@ -49,7 +53,79 @@ export default function DashboardPage() {
   // Client-mounted formatted date to prevent SSR hydration mismatch
   const [currentDateFormatted, setCurrentDateFormatted] = React.useState("");
 
-  const { profile } = useProfile();
+  const { profile, isLoading: profileLoading, refresh: refreshProfile } = useProfile();
+
+  const [guideDismissed, setGuideDismissed] = React.useState(false);
+  const [telegramLink, setTelegramLink] = React.useState<{
+    deepLink: string;
+    botUsername: string;
+    token: string;
+    expiresInSeconds: number;
+  } | null>(null);
+  const [isLinkingTelegram, setIsLinkingTelegram] = React.useState(false);
+  const [telegramLinkError, setTelegramLinkError] = React.useState("");
+
+  React.useEffect(() => {
+    try {
+      if (window.localStorage.getItem(TELEGRAM_GUIDE_DISMISSED_KEY) === "1") {
+        setGuideDismissed(true);
+      }
+    } catch {
+      // Ignore storage read errors.
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const client = createApiClient();
+    client.user.preferences
+      .$get()
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const speed = data?.preferences?.playbackSpeed;
+        if (typeof speed === "number" && SPEED_OPTIONS.includes(speed)) {
+          setPlaybackSpeed(speed);
+        }
+      })
+      .catch(() => {
+        // Default playback speed remains 1.0x.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleConnectTelegram = async () => {
+    setIsLinkingTelegram(true);
+    setTelegramLinkError("");
+    try {
+      const client = createApiClient();
+      const res = await client.user["telegram-link"].$post();
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+        setTelegramLinkError(
+          errData?.error ?? `Could not create Telegram link (HTTP ${res.status}).`,
+        );
+        return;
+      }
+      const data = await res.json();
+      setTelegramLink(data);
+    } catch {
+      setTelegramLinkError("Could not reach the server to create a Telegram link.");
+    } finally {
+      setIsLinkingTelegram(false);
+    }
+  };
+
+  const handleDismissGuide = () => {
+    setGuideDismissed(true);
+    try {
+      window.localStorage.setItem(TELEGRAM_GUIDE_DISMISSED_KEY, "1");
+    } catch {
+      // Ignore storage quota errors.
+    }
+  };
 
   React.useEffect(() => {
     try {
@@ -299,7 +375,7 @@ export default function DashboardPage() {
     : "EARLY ACCESS";
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8 w-full">
       <DashboardHeader
         displayName={displayName}
         planLabel={planLabel}
@@ -309,6 +385,95 @@ export default function DashboardPage() {
         onRefresh={handleRefresh}
         isRefreshing={isRefreshing}
       />
+
+      {!profileLoading && profile && !profile.telegramChatId && !guideDismissed && (
+        <Card className="border-accent/40 bg-accent/5 p-5 sm:p-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="space-y-2.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="success" className="gap-1.5">
+                  <Send className="h-3 w-3" />
+                  <span>Quick Setup</span>
+                </Badge>
+                <h2 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
+                  Connect Telegram to receive morning text &amp; audio briefings
+                </h2>
+              </div>
+              <p className="text-xs sm:text-sm text-muted-foreground max-w-3xl leading-relaxed">
+                1. Click <strong>Connect Telegram Bot</strong> below to generate your verified
+                one-time link. 2. Open Telegram and tap <strong>Start</strong> in{" "}
+                <span className="font-mono text-foreground">@first_cup_tech_bot</span>. 3. Click{" "}
+                <strong>Check Connection</strong> to verify.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  isLoading={isLinkingTelegram}
+                  onClick={handleConnectTelegram}
+                  className="gap-1.5 cursor-pointer font-semibold"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>Connect Telegram Bot</span>
+                </Button>
+
+                {telegramLink && (
+                  <a
+                    href={telegramLink.deepLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/25 transition-colors"
+                  >
+                    <span>Open @{telegramLink.botUsername}</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => refreshProfile()}
+                  className="gap-1.5 cursor-pointer text-xs"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Check Connection</span>
+                </Button>
+
+                <Link
+                  href="/preferences"
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground underline underline-offset-4 px-1"
+                >
+                  Manage in Preferences
+                </Link>
+              </div>
+
+              {telegramLink && (
+                <p className="text-[11px] font-mono text-muted-foreground break-all pt-1">
+                  Fallback inside @{telegramLink.botUsername}: /start {telegramLink.token}
+                </p>
+              )}
+
+              {telegramLinkError && (
+                <p className="text-xs text-destructive pt-1" role="alert">
+                  {telegramLinkError}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDismissGuide}
+              aria-label="Dismiss Telegram setup guide"
+              className="self-end lg:self-start rounded-lg p-1.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground cursor-pointer transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </Card>
+      )}
 
       {loadError && !isLoading ? (
         <DigestErrorState message={loadError} onRetry={loadDigest} />

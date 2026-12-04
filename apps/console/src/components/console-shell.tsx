@@ -21,7 +21,7 @@ export function ConsoleShell({ children }: ConsoleShellProps) {
     <ProfileProvider>
       <div className="flex min-h-screen w-full flex-col bg-background text-foreground antialiased md:flex-row">
         <ConsoleSidebar />
-        <main className="max-w-5xl flex-1 overflow-y-auto p-6 md:p-10">{children}</main>
+        <main className="flex-1 min-w-0 w-full overflow-y-auto p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </ProfileProvider>
   );

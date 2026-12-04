@@ -18,6 +18,7 @@ export interface SessionProfile {
   role: string | null;
   plan: string | null;
   persona: string | null;
+  telegramChatId: string | null;
 }
 
 export interface UseProfileResult {
@@ -71,6 +72,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
           role: user?.role ?? null,
           plan: user?.plan ?? null,
           persona: user?.persona ?? null,
+          telegramChatId: user?.telegramChatId ?? null,
         });
         setError(null);
       } catch {

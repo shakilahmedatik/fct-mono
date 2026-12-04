@@ -24,6 +24,7 @@ import { requireBackOffice, requirePermission } from "./middleware/role-guard";
 const PUBLIC_ROUTES = new Set([
   "GET /health",
   "GET /ready",
+  "GET /api/auth/providers",
   "GET /digests/public/latest",
   "GET /blog/posts",
   "GET /blog/:slug",

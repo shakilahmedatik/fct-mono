@@ -34,10 +34,41 @@ export type HandleResult = {
 export type DeliveryDependencies = {
   store: IdempotencyStore;
   linkChat(userId: string, chatId: string, username: string | undefined): Promise<void>;
+  sendReply?(chatId: string, text: string): Promise<void>;
 };
 
+async function sendTelegramBotReply(chatId: string, text: string): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token || process.env.NODE_ENV === "test") return;
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        disable_web_page_preview: true,
+      }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      logger.warn(
+        { status: res.status, errText: errText.slice(0, 200) },
+        "Failed to send Telegram webhook confirmation reply",
+      );
+    }
+  } catch (err) {
+    logger.warn(
+      { err: err instanceof Error ? err.message : String(err) },
+      "Error sending Telegram webhook confirmation reply",
+    );
+  }
+}
+
 export function createDeliveryService(deps: DeliveryDependencies) {
-  const { store, linkChat } = deps;
+  const { store, linkChat, sendReply } = deps;
 
   const applyUpdate = async (update: TelegramUpdate): Promise<void> => {
     const message = update.message;
@@ -62,11 +93,24 @@ export function createDeliveryService(deps: DeliveryDependencies) {
             { reason: verification.reason },
             "Rejected Telegram /start with an invalid link token",
           );
+          await sendReply?.(
+            chatId,
+            "Your Telegram link expired or is invalid. Open https://app.firstcup.tech/preferences and click Connect Telegram Bot to generate a fresh link.",
+          );
           return;
         }
 
         await linkChat(verification.userId, chatId, username);
         logger.info({ userId: verification.userId }, "Linked Telegram chat to user");
+        await sendReply?.(
+          chatId,
+          "Connected to First Cup Tech! Your morning engineering briefings and audio summaries will be delivered here daily at 00:00 UTC (06:00 BST).",
+        );
+      } else {
+        await sendReply?.(
+          chatId,
+          "Welcome to First Cup Tech! To link your account, sign in at https://app.firstcup.tech/preferences and click Connect Telegram Bot.",
+        );
       }
     }
   };
@@ -109,13 +153,42 @@ export function createDeliveryService(deps: DeliveryDependencies) {
 export const deliveryService = createDeliveryService({
   store: redis,
   linkChat: async (userId, chatId, username) => {
+    const now = new Date();
     await db
       .update(schema.users)
       .set({
         telegramChatId: chatId,
         telegramUsername: username,
-        updatedAt: new Date(),
+        updatedAt: now,
       })
       .where(eq(schema.users.id, userId));
+
+    const existingPref = await db.query.userPreferences.findFirst({
+      where: eq(schema.userPreferences.userId, userId),
+    });
+
+    if (existingPref) {
+      await db
+        .update(schema.userPreferences)
+        .set({ channelEnabled: true, updatedAt: now })
+        .where(eq(schema.userPreferences.id, existingPref.id));
+    } else {
+      await db.insert(schema.userPreferences).values({
+        id: crypto.randomUUID(),
+        userId,
+        topics: ["ai", "systems", "backend", "database"],
+        skillLevel: "intermediate",
+        timezone: "UTC",
+        deliveryHour: 0,
+        audioEnabled: true,
+        channelEnabled: true,
+        deliveryCadence: "daily",
+        voicePersona: "alloy",
+        playbackSpeed: 1,
+        emailDigest: true,
+        emailAlerts: false,
+      });
+    }
   },
+  sendReply: sendTelegramBotReply,
 });

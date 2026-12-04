@@ -81,11 +81,11 @@ export function AudioDigestPlayer({
               </h2>
               <Badge variant="success" className="gap-1 px-2 py-0.5 text-[10px]">
                 <Sparkles className="h-2.5 w-2.5" />
-                <span>Studio Kokoro Voice</span>
+                <span>Daily Audio Brief</span>
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Multi-story synthesis compiled at 07:00 AM UTC • High-Definition 24kHz
+              Published daily at 00:00 UTC • Spoken MP3 Edition
             </p>
           </div>
         </div>
