@@ -17,6 +17,7 @@ import {
   audioJobId,
   computeDominantSource,
   deliveryJobId,
+  inferTopicsDeterministically,
   resolveDeliveryRoute,
   scoreStories,
   selectDiverseStories,
@@ -280,6 +281,22 @@ describe("Worker Intelligence Pipeline", () => {
       expect(deliveryJobId("email", "digest-1", "user-1")).toBe("send-email:digest-1:user-1");
       expect(audioJobId("digest-1", "user-1")).toBe("generate-audio:digest-1:user-1");
       expect(audioJobId("digest-1")).toBe("generate-audio:digest-1:master");
+    });
+  });
+
+  describe("Zero-cost Topic Classification", () => {
+    it("infers topics deterministically from title, summary, and hints without LLM calls", () => {
+      expect(
+        inferTopicsDeterministically(
+          "Zero-day CVE in Linux kernel eBPF verifier",
+          "Patch details for memory corruption",
+          ["security"],
+        ),
+      ).toEqual(["security", "systems"]);
+
+      expect(
+        inferTopicsDeterministically("Postgres 18 async I/O benchmark with Rust driver", null),
+      ).toEqual(["systems", "database", "tools"]);
     });
   });
 });

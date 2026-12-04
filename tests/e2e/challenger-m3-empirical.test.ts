@@ -111,17 +111,17 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
       expect(inspector.contains("lucide-coffee")).toBeTrue();
     });
 
-    test("1.2 Renders all 4 desktop navigation links with correct hrefs", () => {
+    test("1.2 Renders desktop navigation links with correct hrefs (pricing hidden during Early Access)", () => {
       const inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
 
       expect(inspector.contains('href="/#features"')).toBeTrue();
-      expect(inspector.contains('href="/pricing"')).toBeTrue();
+      expect(inspector.contains('href="/pricing"')).toBeFalse();
       expect(inspector.contains('href="/blog"')).toBeTrue();
       expect(inspector.contains('href="/contact"')).toBeTrue();
 
       expect(inspector.contains("Features")).toBeTrue();
-      expect(inspector.contains("Pricing")).toBeTrue();
-      expect(inspector.contains("Blog")).toBeTrue();
+      expect(inspector.contains("Pricing")).toBeFalse();
+      expect(inspector.contains("Briefings")).toBeTrue();
       expect(inspector.contains("Contact")).toBeTrue();
     });
 
@@ -133,12 +133,10 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
     });
 
     test("1.4 Active route highlighting correctly computes for current pathname", () => {
-      // Test 1: Pricing page active
+      // Test 1: Pricing route is hidden when billing is disabled
       currentPathname = "/pricing";
       let inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
-      expect(inspector.contains('href="/pricing"')).toBeTrue();
-      // Pricing link should have aria-current="page"
-      expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/pricing"/)).toBeTrue();
+      expect(inspector.contains('href="/pricing"')).toBeFalse();
 
       // Test 2: Blog index active
       currentPathname = "/blog";
@@ -280,10 +278,10 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
     test("3.2 Renders all required product and resource links", () => {
       const inspector = inspectHtml(el(ThemeProvider, null, el(SiteFooter)));
 
-      // Product links
+      // Product links (pricing hidden during Early Access)
       expect(inspector.contains('href="/#features"')).toBeTrue();
       expect(inspector.contains('href="/#preview"')).toBeTrue();
-      expect(inspector.contains('href="/pricing"')).toBeTrue();
+      expect(inspector.contains('href="/pricing"')).toBeFalse();
       expect(inspector.contains('href="/blog"')).toBeTrue();
 
       // Resource links
@@ -472,7 +470,7 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
       // Test null pathname
       currentPathname = null;
       let inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
-      expect(inspector.contains('href="/pricing"')).toBeTrue();
+      expect(inspector.contains('href="/blog"')).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"/)).toBeFalse();
 
       // Test deep blog post subpath

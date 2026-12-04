@@ -30,10 +30,12 @@ export {
   cleanUrl,
   computeContentHash,
   extractTopics,
+  inferTopicsDeterministically,
   normalizeSignals,
 } from "./normalize";
 export { getQueue, PIPELINE_QUEUE_NAMES } from "./queues";
 export {
+  curateStoriesWithLLM,
   type DiversityOptions,
   generateWhyItMatters,
   primaryTopicFor,

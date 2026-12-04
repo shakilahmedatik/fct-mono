@@ -1,7 +1,8 @@
 import { generateCompletion } from "../ai";
 import type { ClusteredStory, RankedStory } from "../types";
 import { mapWithConcurrency } from "./concurrency";
-import { fenceUntrusted } from "./prompt-fence";
+import { logger } from "./logger";
+import { fenceUntrusted, fenceUntrustedBlock, untrustedPreamble } from "./prompt-fence";
 
 export const SOURCE_WEIGHTS: Record<string, number> = {
   hackernews: 1.15,
@@ -51,6 +52,12 @@ export interface RankingOptions {
   topicBonus?: number;
   maxPerSource?: number;
   maxPerTopic?: number;
+  /**
+   * When true (default), Stage 1 runs a single batched LLM editorial pass
+   * over the top candidates to drop fluff/clickbait/PR and produce crisp
+   * "why it matters" summaries in one token-frugal JSON call.
+   */
+  useEditorialFilter?: boolean;
   /**
    * Per-run memo for "why it matters" judgements, keyed by story id.
    *
@@ -182,6 +189,112 @@ export function selectDiverseStories(
   return selected;
 }
 
+interface EditorialSelectionItem {
+  id: string;
+  editorialScore?: number;
+  whyItMatters?: string;
+}
+
+const MAX_EDITORIAL_CANDIDATES = 24;
+
+/**
+ * Single batched LLM editorial pass: evaluates up to 24 heuristically scored
+ * candidates, filters out clickbait/PR/listicles/low-signal posts, selects
+ * the strongest `limit` stories, and generates their concise "why it matters"
+ * notes in one JSON completion call.
+ *
+ * Returns `null` if the LLM is unavailable or returns unparseable JSON so the
+ * caller can fall back cleanly to deterministic selection.
+ */
+export async function curateStoriesWithLLM(
+  candidates: ScoredStory[],
+  limit: number,
+): Promise<Array<{ scored: ScoredStory; editorialScore: number; whyItMatters: string }> | null> {
+  const pool = candidates.slice(0, MAX_EDITORIAL_CANDIDATES);
+  if (pool.length === 0) return [];
+
+  const candidateMap = new Map(pool.map((item) => [item.story.id, item]));
+  const fencedCandidates = fenceUntrustedBlock(
+    pool.flatMap((item, idx) => {
+      const top = item.story.signals[0];
+      return [
+        [`Candidate ${idx + 1} ID`, item.story.id],
+        ["Title", item.story.canonicalTitle],
+        ["Source", item.story.dominantSource],
+        ["Topics", item.story.topics.join(", ")],
+        ["HeuristicScore", item.rankScore.toFixed(3)],
+        ["Summary", (top?.summary || "").slice(0, 220)],
+      ];
+    }),
+  );
+
+  const prompt = `${untrustedPreamble()}
+
+You are the Chief Technical Editor for a daily briefing read by senior software engineers, systems architects, and security practitioners.
+
+Review the candidate stories below and pick the top ${limit} genuinely high-signal engineering, systems, AI, or security stories an experienced engineer would actually want to read.
+REJECT: generic career advice, listicles, product marketing/PR fluff, funding announcements with no technical substance, and trivial minor version bumps.
+PREFER: deep technical postmortems, benchmarks, architecture breakdowns, important CVEs/security research, impactful open-source releases, and real AI/infrastructure shifts.
+
+Return ONLY valid JSON matching this schema:
+{
+  "selected": [
+    {
+      "id": "<candidate id>",
+      "editorialScore": 1-10,
+      "whyItMatters": "<1-2 crisp, concrete sentences on architectural, security, or engineering impact. No filler.>"
+    }
+  ]
+}
+
+Candidates:
+${fencedCandidates}`;
+
+  try {
+    const raw = await generateCompletion(
+      prompt,
+      "You are a ruthless principal engineering editor. Output strict JSON only.",
+      { temperature: 0.2, maxTokens: 1200, responseFormat: "json_object" },
+    );
+
+    const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+    const parsed = JSON.parse(cleaned) as { selected?: EditorialSelectionItem[] };
+    if (!Array.isArray(parsed.selected) || parsed.selected.length === 0) {
+      return null;
+    }
+
+    const curated: Array<{ scored: ScoredStory; editorialScore: number; whyItMatters: string }> =
+      [];
+    const seen = new Set<string>();
+
+    for (const pick of parsed.selected) {
+      if (!pick || typeof pick.id !== "string" || seen.has(pick.id)) continue;
+      const candidate = candidateMap.get(pick.id);
+      if (!candidate) continue;
+      const why = typeof pick.whyItMatters === "string" ? pick.whyItMatters.trim() : "";
+      if (!why) continue;
+      seen.add(pick.id);
+      curated.push({
+        scored: candidate,
+        editorialScore:
+          typeof pick.editorialScore === "number" && Number.isFinite(pick.editorialScore)
+            ? pick.editorialScore
+            : 7,
+        whyItMatters: why,
+      });
+      if (curated.length >= limit) break;
+    }
+
+    return curated.length > 0 ? curated : null;
+  } catch (error) {
+    logger.warn(
+      { err: error instanceof Error ? error.message : String(error) },
+      "Batched editorial curation failed — falling back to heuristic selection",
+    );
+    return null;
+  }
+}
+
 export async function rankAndSelectStories(
   stories: ClusteredStory[],
   limit = 7,
@@ -189,25 +302,51 @@ export async function rankAndSelectStories(
 ): Promise<RankedStory[]> {
   const maxPerSource = options?.maxPerSource ?? 3;
   const maxPerTopic = options?.maxPerTopic ?? 3;
+  const cache = options?.whyItMattersCache;
 
   const scoredStories = scoreStories(stories, options);
+
+  if (options?.useEditorialFilter !== false && scoredStories.length > 0) {
+    const preFiltered = selectDiverseStories(scoredStories, MAX_EDITORIAL_CANDIDATES, {
+      maxPerSource: Math.max(maxPerSource * 2, 5),
+      maxPerTopic: Math.max(maxPerTopic * 2, 5),
+      preferredTopics: options?.preferredTopics,
+    });
+
+    const curated = await curateStoriesWithLLM(preFiltered, limit);
+    if (curated && curated.length > 0) {
+      // Populate the memo cache so downstream calls never re-pay for these stories.
+      const reweighted: ScoredStory[] = curated.map((entry) => {
+        cache?.set(entry.scored.story.id, entry.whyItMatters);
+        return {
+          story: entry.scored.story,
+          rankScore: Number((entry.scored.rankScore + entry.editorialScore * 0.1).toFixed(3)),
+        };
+      });
+
+      const diverseCurated = selectDiverseStories(reweighted, limit, {
+        maxPerSource,
+        maxPerTopic,
+        preferredTopics: options?.preferredTopics,
+      });
+
+      return diverseCurated.map((item, idx) => ({
+        story: item.story,
+        rankScore: item.rankScore,
+        whyItMatters:
+          cache?.get(item.story.id) ||
+          item.story.signals[0]?.summary ||
+          "Selected for high engineering signal.",
+        position: idx + 1,
+      }));
+    }
+  }
+
   const selectedItems = selectDiverseStories(scoredStories, limit, {
     maxPerSource,
     maxPerTopic,
     preferredTopics: options?.preferredTopics,
   });
-
-  /**
-   * `generateWhyItMatters` depends only on the story's own title, summary and
-   * topics — never on the user. Ranking is therefore identical for every
-   * subscriber in a cohort, and recomputing it per user multiplied one LLM call
-   * by the size of the cohort.
-   *
-   * A per-run memo collapses that back to one call per distinct story. The map
-   * is shared by reference through the cohort loop (see `cohorts.ts`), so a
-   * single pipeline run pays for each story exactly once.
-   */
-  const cache = options?.whyItMattersCache;
 
   const resolved = await mapWithConcurrency(
     selectedItems,

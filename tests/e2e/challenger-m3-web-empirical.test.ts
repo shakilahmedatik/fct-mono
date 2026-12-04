@@ -54,7 +54,8 @@ import { inspectHtml } from "./harness/test-utils";
 
 // Dynamic imports for Next.js app pages
 const getHomePage = async () => (await import("../../apps/web/src/app/page")).default;
-const getPricingPage = async () => (await import("../../apps/web/src/app/pricing/page")).default;
+const getPricingClient = async () =>
+  (await import("../../apps/web/src/app/pricing/pricing-client")).default;
 const getContactPage = async () => (await import("../../apps/web/src/app/contact/page")).default;
 const getBlogPage = async () => (await import("../../apps/web/src/app/blog/page")).default;
 const getBlogPostPage = async () =>
@@ -74,18 +75,14 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       const inspector = inspectHtml(html);
 
       // Announcement badge
-      expect(inspector.contains("New: AI-curated audio briefs")).toBeTrue();
+      expect(inspector.contains("Early Access — Free Daily Tech Briefings")).toBeTrue();
 
       // Hero headline
-      expect(inspector.contains("Synthesized Tech Briefings")).toBeTrue();
+      expect(inspector.contains("Valuable Tech News")).toBeTrue();
       expect(inspector.contains("Before Your First Sip.")).toBeTrue();
 
       // Subtitle copy
-      expect(
-        inspector.contains(
-          "Stop drowning in 50 browser tabs. Every morning at 7:00 AM, First Cup reads GitHub",
-        ),
-      ).toBeTrue();
+      expect(inspector.contains("First Cup does the hard part for you")).toBeTrue();
     });
 
     test("1.2 Dual CTA buttons are present with correct destination links and styles", async () => {
@@ -94,146 +91,104 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
 
-      // Primary CTA: Get Started Free linking to Console (appUrl("/"))
-      expect(inspector.contains("Get Started Free")).toBeTrue();
+      // Primary CTA: Open Console linking to Console (appUrl("/"))
+      expect(inspector.contains("Open Console")).toBeTrue();
       expect(inspector.hasAttribute("href", appUrl("/"))).toBeTrue();
 
-      // Secondary CTA: Listen to Sample linking to #preview anchor
-      expect(inspector.contains("Listen to Sample")).toBeTrue();
+      // Secondary CTA: Preview Today's Brief linking to #preview anchor
+      expect(
+        inspector.contains("Preview Today&#x27;s Brief") ||
+          inspector.contains("Preview Today's Brief"),
+      ).toBeTrue();
       expect(inspector.hasAttribute("href", "#preview")).toBeTrue();
 
-      // Trust guarantees
+      // Honest trust guarantees (no WhatsApp or inflated claims)
       expect(
-        inspector.contains("Telegram &amp; WhatsApp Delivery") ||
-          inspector.contains("Telegram & WhatsApp Delivery"),
+        inspector.contains("Telegram &amp; Email Delivery") ||
+          inspector.contains("Telegram & Email Delivery"),
       ).toBeTrue();
-      expect(inspector.contains("Studio Audio Quality")).toBeTrue();
-      expect(inspector.contains("Zero Sponsored Fluff")).toBeTrue();
+      expect(inspector.contains("3-Minute Audio Edition")).toBeTrue();
+      expect(inspector.contains("Zero Hype or Clickbait")).toBeTrue();
     });
 
-    test("1.3 Four StatCard KPI metric tiles render correct values, titles, and trends", async () => {
+    test("1.3 Landing page omits fabricated social proof metrics and internal pipeline bragging", async () => {
       const HomePage = await getHomePage();
       const element = await HomePage();
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
 
-      // StatCard 1: Duration
-      expect(inspector.contains("Briefing Duration")).toBeTrue();
-      expect(inspector.contains("3 Min")).toBeTrue();
-      expect(inspector.contains("Time-capped")).toBeTrue();
-      expect(inspector.contains("Zero fluff, pure signal")).toBeTrue();
-
-      // StatCard 2: Sources
-      expect(inspector.contains("Sources Scanned")).toBeTrue();
-      expect(inspector.contains("500+")).toBeTrue();
-      expect(inspector.contains("+14 feeds")).toBeTrue();
-      expect(
-        inspector.contains("GitHub, HN, blogs &amp; arXiv") ||
-          inspector.contains("GitHub, HN, blogs & arXiv"),
-      ).toBeTrue();
-
-      // StatCard 3: Active Leaders
-      expect(inspector.contains("Active Leaders")).toBeTrue();
-      expect(inspector.contains("12,000+")).toBeTrue();
-      expect(inspector.contains("4.9/5 stars")).toBeTrue();
-      expect(
-        inspector.contains("Staff &amp; Principal engineers") ||
-          inspector.contains("Staff & Principal engineers"),
-      ).toBeTrue();
-
-      // StatCard 4: Signal Accuracy
-      expect(inspector.contains("Signal Accuracy")).toBeTrue();
-      expect(inspector.contains("99.4%")).toBeTrue();
-      expect(inspector.contains("Cosine filtered")).toBeTrue();
-      expect(inspector.contains("Deduplicated vector clusters")).toBeTrue();
+      expect(inspector.contains("12,000+")).toBeFalse();
+      expect(inspector.contains("45,000+")).toBeFalse();
+      expect(inspector.contains("500+")).toBeFalse();
+      expect(inspector.contains("99.4%")).toBeFalse();
+      expect(inspector.contains("Cosine")).toBeFalse();
+      expect(inspector.contains("WhatsApp")).toBeFalse();
     });
 
-    test("1.4 Feature Grid contains exactly 6 feature cards with Lucide icons and descriptions", async () => {
+    test("1.4 Feature Grid contains 6 outcome-focused cards", async () => {
       const HomePage = await getHomePage();
       const element = await HomePage();
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
 
       // Section header
-      expect(inspector.contains("Everything Tech Leaders Need Before Standup")).toBeTrue();
+      expect(inspector.contains("Stay Sharp Without Opening Fifty Tabs")).toBeTrue();
 
       // 6 Feature Titles
-      expect(inspector.contains("3-Minute Strict Timebox")).toBeTrue();
-      expect(inspector.contains("Studio Audio Generation")).toBeTrue();
-      expect(inspector.contains("Vector-Clustered Signal")).toBeTrue();
-      expect(inspector.contains("Source Credibility Filter")).toBeTrue();
-      expect(inspector.contains("Instant Messenger Delivery")).toBeTrue();
-      expect(inspector.contains("Personalized Tech Graph")).toBeTrue();
-
-      // Technical descriptions check
-      expect(inspector.contains("FP8 quantization and eBPF")).toBeTrue();
-      expect(inspector.contains("Telegram, WhatsApp, or private RSS reader")).toBeTrue();
-      expect(inspector.contains("Rust, Kubernetes, LLM inference")).toBeTrue();
+      expect(inspector.contains("Strictly 3 Minutes")).toBeTrue();
+      expect(inspector.contains("Listen Anywhere")).toBeTrue();
+      expect(inspector.contains("Substance Over Noise")).toBeTrue();
+      expect(inspector.contains("Telegram Delivery")).toBeTrue();
+      expect(inspector.contains("Clean Email Editions")).toBeTrue();
+      expect(inspector.contains("Searchable Web Archive")).toBeTrue();
     });
 
-    test("1.5 Executive Endorsements section renders 3 testimonials with 5-star ratings and author avatars", async () => {
+    test("1.5 No fabricated testimonials are rendered on the landing page", async () => {
       const HomePage = await getHomePage();
       const element = await HomePage();
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
 
-      // Section header and aggregate rating
-      expect(inspector.contains("Trusted by Leaders at Scale")).toBeTrue();
-      expect(inspector.contains("4.9/5 from 12,000+ technology leaders")).toBeTrue();
+      expect(inspector.contains("Sarah Lin")).toBeFalse();
+      expect(inspector.contains("Marcus Vance")).toBeFalse();
+      expect(inspector.contains("Elena Rostova")).toBeFalse();
+    });
 
-      // Testimonial 1: Sarah Lin
-      expect(inspector.contains("Sarah Lin")).toBeTrue();
-      expect(inspector.contains("VP of Engineering at ScaleCloud")).toBeTrue();
-      expect(inspector.contains("FirstCup completely replaced my 40 open browser tabs")).toBeTrue();
+    test("1.6 FAQ section renders honest Early Access & delivery questions", async () => {
+      const HomePage = await getHomePage();
+      const element = await HomePage();
+      const html = renderToStaticMarkup(element);
+      const inspector = inspectHtml(html);
 
-      // Testimonial 2: Marcus Vance
-      expect(inspector.contains("Marcus Vance")).toBeTrue();
-      expect(inspector.contains("Principal Architect at DataMesh Labs")).toBeTrue();
+      expect(inspector.contains("Common Questions")).toBeTrue();
+      expect(inspector.contains("What kind of stories does First Cup cover?")).toBeTrue();
+      expect(inspector.contains("How do I receive the daily briefing?")).toBeTrue();
+      expect(inspector.contains("When does a new edition come out?")).toBeTrue();
+      expect(inspector.contains("Does First Cup cost anything right now?")).toBeTrue();
+    });
+
+    test("1.7 Final CTA section renders Early Access CTA without pricing link", async () => {
+      const HomePage = await getHomePage();
+      const element = await HomePage();
+      const html = renderToStaticMarkup(element);
+      const inspector = inspectHtml(html);
+
       expect(
-        inspector.contains("The audio quality and pronunciation of technical terms"),
+        inspector.contains("Get Tomorrow&#x27;s Briefing Ready Before You Wake Up") ||
+          inspector.contains("Get Tomorrow's Briefing Ready Before You Wake Up"),
       ).toBeTrue();
-
-      // Testimonial 3: Elena Rostova
-      expect(inspector.contains("Elena Rostova")).toBeTrue();
-      expect(inspector.contains("Head of Infrastructure at FinEdge")).toBeTrue();
-      expect(inspector.contains("Having daily audio briefs delivered directly")).toBeTrue();
-    });
-
-    test("1.6 FAQ section renders 6 comprehensive question-and-answer cards", async () => {
-      const HomePage = await getHomePage();
-      const element = await HomePage();
-      const html = renderToStaticMarkup(element);
-      const inspector = inspectHtml(html);
-
-      expect(inspector.contains("Frequently Asked Questions")).toBeTrue();
-      expect(inspector.contains("How are technical stories gathered and verified?")).toBeTrue();
-      expect(inspector.contains("What messaging channels are supported?")).toBeTrue();
-      expect(inspector.contains("Can I customize my tech stack and topics?")).toBeTrue();
-      expect(inspector.contains("What time is the daily briefing delivered?")).toBeTrue();
-      expect(inspector.contains("How does the 14-day free trial work?")).toBeTrue();
-      expect(inspector.contains("Do you offer team and enterprise plans?")).toBeTrue();
-    });
-
-    test("1.7 Final CTA section renders converted banner with actions and guarantees", async () => {
-      const HomePage = await getHomePage();
-      const element = await HomePage();
-      const html = renderToStaticMarkup(element);
-      const inspector = inspectHtml(html);
-
-      expect(inspector.contains("Ready to Upgrade Your Morning Tech Signal?")).toBeTrue();
-      expect(inspector.contains("Start 14-Day Free Trial")).toBeTrue();
-      expect(inspector.contains("Explore Pricing")).toBeTrue();
-      expect(inspector.contains("No credit card required")).toBeTrue();
-      expect(inspector.contains("Instant 2-minute setup")).toBeTrue();
+      expect(inspector.contains("Get Started Free")).toBeTrue();
+      expect(inspector.contains("Read Briefing Archive")).toBeTrue();
+      expect(inspector.contains("Explore Pricing")).toBeFalse();
     });
   });
 
   // =========================================================================
-  // Area 2: Pricing Page (`apps/web/src/app/pricing/page.tsx`)
+  // Area 2: Dormant Pricing Client (`apps/web/src/app/pricing/pricing-client.tsx`)
   // =========================================================================
-  describe("Area 2: Pricing Page Verification", () => {
+  describe("Area 2: Dormant Pricing Client Verification", () => {
     test("2.1 Renders Community ($0), Executive Pro ($7/$9), and Team Intelligence ($23/$29) tiers", async () => {
-      const PricingPage = await getPricingPage();
+      const PricingPage = await getPricingClient();
       const element = React.createElement(PricingPage);
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
@@ -268,7 +223,7 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
     });
 
     test("2.2 Billing cadence switch renders with switch role and Save 20% badge", async () => {
-      const PricingPage = await getPricingPage();
+      const PricingPage = await getPricingClient();
       const element = React.createElement(PricingPage);
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
@@ -281,7 +236,7 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
     });
 
     test("2.3 Feature checklists contain Check (included) and Minus (excluded) indicators", async () => {
-      const PricingPage = await getPricingPage();
+      const PricingPage = await getPricingClient();
       const element = React.createElement(PricingPage);
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
@@ -298,7 +253,7 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
     });
 
     test("2.4 Enterprise inquiry banner and Billing FAQ render completely", async () => {
-      const PricingPage = await getPricingPage();
+      const PricingPage = await getPricingClient();
       const element = React.createElement(PricingPage);
       const html = renderToStaticMarkup(element);
       const inspector = inspectHtml(html);
@@ -429,48 +384,25 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       expect(inspector.contains("Subscribe Free")).toBeTrue();
     });
 
-    test("4.2 Blog post detail renders Executive Summary alert, code snippet, and author bio", async () => {
+    test("4.2 Blog post detail never fabricates static articles when slug is missing", async () => {
       const BlogPostPage = await getBlogPostPage();
-      const element = await BlogPostPage({
-        params: Promise.resolve({ slug: "state-of-quantization-2026" }),
-      });
-      const html = renderToStaticMarkup(element);
-      const inspector = inspectHtml(html);
+      let threw404 = false;
 
-      // Navigation back
-      expect(inspector.contains("Back to Intelligence Archive")).toBeTrue();
+      try {
+        await BlogPostPage({
+          params: Promise.resolve({ slug: "state-of-quantization-2026" }),
+        });
+      } catch (err: unknown) {
+        const e = err as { message?: string; digest?: string } | null;
+        if (
+          e?.message?.includes("NEXT_HTTP_ERROR_FALLBACK") ||
+          e?.digest?.includes("NEXT_HTTP_ERROR_FALLBACK")
+        ) {
+          threw404 = true;
+        }
+      }
 
-      // Category badge & Title
-      expect(inspector.contains("AI &amp; Voice") || inspector.contains("AI & Voice")).toBeTrue();
-      expect(inspector.contains("The State of Open Source AI Quantization in 2026")).toBeTrue();
-
-      // Executive Summary alert
-      expect(
-        inspector.contains("Executive Summary &amp; Strategic Takeaways") ||
-          inspector.contains("Executive Summary & Strategic Takeaways"),
-      ).toBeTrue();
-      expect(
-        inspector.contains("FP8 multi-head latent attention cuts KV-cache memory consumption"),
-      ).toBeTrue();
-      expect(
-        inspector.contains("Zero perplexity loss is achieved through dynamic block-wise scaling"),
-      ).toBeTrue();
-
-      // Author bio card
-      expect(inspector.contains("Dr. Aris Thorne")).toBeTrue();
-      expect(inspector.contains("Lead AI Architect at First Cup Tech")).toBeTrue();
-      expect(
-        inspector.contains("Dr. Aris Thorne leads AI runtime engineering at First Cup Tech"),
-      ).toBeTrue();
-
-      // Code snippet preview (handles encoded quotes)
-      expect(inspector.contains("packages/pipeline/src/inference/engine.ts")).toBeTrue();
-      expect(
-        inspector.contains("quantization: &quot;fp8_e4m3&quot;") || inspector.contains("fp8_e4m3"),
-      ).toBeTrue();
-
-      // Recommended briefings
-      expect(inspector.contains("Recommended Tech Briefings")).toBeTrue();
+      expect(threw404).toBeTrue();
     });
 
     test("4.3 Blog post detail triggers Next.js notFound() on non-existent slug", async () => {
@@ -495,14 +427,8 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       expect(threw404).toBeTrue();
     });
 
-    test("4.4 Blog post generateMetadata returns valid metadata for existing and missing slugs", async () => {
+    test("4.4 Blog post generateMetadata returns Article Not Found when slug is missing", async () => {
       const generateMetadata = await getBlogPostMetadata();
-
-      const validMeta = await generateMetadata({
-        params: Promise.resolve({ slug: "tech-pulse-2026-10-08" }),
-      });
-      expect(validMeta.title).toContain("Next.js 16 and Bun 1.3");
-      expect(validMeta.description).toContain("executive overview");
 
       const invalidMeta = await generateMetadata({
         params: Promise.resolve({ slug: "non-existent-slug" }),
@@ -528,10 +454,10 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       expect(inspector.contains("First Cup")).toBeTrue();
       expect(inspector.contains("Tech")).toBeTrue();
 
-      // Desktop Nav Links
+      // Desktop Nav Links (Pricing omitted during Early Access when BILLING_ENABLED=false)
       expect(inspector.contains("Features")).toBeTrue();
-      expect(inspector.contains("Pricing")).toBeTrue();
-      expect(inspector.contains("Blog")).toBeTrue();
+      expect(inspector.contains("Pricing")).toBeFalse();
+      expect(inspector.contains("Briefings")).toBeTrue();
       expect(inspector.contains("Contact")).toBeTrue();
 
       // Header actions
@@ -626,24 +552,13 @@ describe("Challenger M3: Web App Revamp Empirical Challenge Suite", () => {
       }).not.toThrow();
     });
 
-    test("6.3 All valid blog catalog slugs render with full fidelity", async () => {
-      const BlogPostPage = await getBlogPostPage();
-      const slugs = [
-        "state-of-quantization-2026",
-        "tech-pulse-2026-10-08",
-        "zero-latency-voice-agents",
-      ];
-
-      for (const slug of slugs) {
-        const element = await BlogPostPage({ params: Promise.resolve({ slug }) });
-        const html = renderToStaticMarkup(element);
-        expect(html.length).toBeGreaterThan(10000);
-        expect(
-          html.includes("Executive Summary &amp; Strategic Takeaways") ||
-            html.includes("Executive Summary & Strategic Takeaways"),
-        ).toBeTrue();
-        expect(html.includes("Recommended Tech Briefings")).toBeTrue();
-      }
+    test("6.3 BlogPostPage never uses fictional static slugs as fallback", async () => {
+      const blogPostSrc = fs.readFileSync(
+        path.resolve(__dirname, "../../apps/web/src/app/blog/[slug]/page.tsx"),
+        "utf8",
+      );
+      expect(blogPostSrc).not.toContain("Dr. Aris Thorne");
+      expect(blogPostSrc).not.toContain("STATIC_POSTS_CATALOG");
     });
 
     test("6.4 Design Token Conformance: Zero hardcoded hex colors in newly revamped web app source", () => {

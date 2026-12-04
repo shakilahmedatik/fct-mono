@@ -1,5 +1,6 @@
 "use client";
 
+import { isBillingEnabled } from "@repo/shared-types/entitlements";
 import { Button, Input, useTheme } from "@repo/ui";
 import { ArrowRight, CheckCircle2, Coffee, Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -90,8 +91,8 @@ export function SiteFooter() {
                   Synthesized tech intelligence before your first sip
                 </h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Join 45,000+ tech leaders receiving our 3-minute personalized audio digest and
-                  concise briefing every weekday at 7:00 AM.
+                  Receive our daily 3-minute audio edition and concise engineering summary straight
+                  to your inbox every morning—free during Early Access.
                 </p>
               </div>
 
@@ -208,11 +209,13 @@ export function SiteFooter() {
                   Audio Briefs
                 </Link>
               </li>
-              <li>
-                <Link href="/pricing" className="hover:text-foreground transition-colors">
-                  Pricing
-                </Link>
-              </li>
+              {isBillingEnabled() && (
+                <li>
+                  <Link href="/pricing" className="hover:text-foreground transition-colors">
+                    Pricing
+                  </Link>
+                </li>
+              )}
               <li>
                 <Link href="/blog" className="hover:text-foreground transition-colors">
                   Changelog

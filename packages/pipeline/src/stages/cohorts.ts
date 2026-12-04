@@ -1,4 +1,5 @@
 import { db, schema } from "@repo/db";
+import { hasProEntitlement } from "@repo/shared-types/entitlements";
 import { and, eq, gte, lt } from "drizzle-orm";
 import type { ClusteredStory } from "../types";
 import { enqueueAudioJob, enqueueDeliveryJob, resolveDeliveryRoute } from "./delivery";
@@ -119,8 +120,7 @@ export async function processUserCohorts(
   // "trialing" must not be served.
   const proUsers = activeUsers.filter(
     (u) =>
-      u.plan === "PRO" &&
-      (u.subscriptionStatus === "active" || u.subscriptionStatus === "trialing") &&
+      hasProEntitlement(u) &&
       (options?.forceAllHours
         ? true
         : isUserDeliveryHour(targetDate, u.preference?.timezone, u.preference?.deliveryHour)),

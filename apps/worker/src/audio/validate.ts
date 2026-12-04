@@ -101,9 +101,20 @@ function readPcmPeakAmplitude(buffer: Buffer, format: AudioFormat): number | nul
   if (format !== "wav") return null;
   if (readWavDurationSec(buffer) === null) return null;
 
-  // Skip the header; only 16-bit PCM is inspected.
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  const bitsPerSample = view.getUint16(34, true);
   const samples = buffer.subarray(WAV_HEADER_BYTES);
   let peak = 0;
+
+  if (bitsPerSample === 32) {
+    for (let offset = 0; offset + 3 < samples.length; offset += 4) {
+      const value = samples.readFloatLE(offset);
+      const magnitude = Number.isFinite(value) ? Math.abs(value) : 0;
+      if (magnitude > peak) peak = magnitude;
+      if (peak > MIN_PEAK_AMPLITUDE * 4) break;
+    }
+    return peak;
+  }
 
   for (let offset = 0; offset + 1 < samples.length; offset += 2) {
     const value = samples.readInt16LE(offset) / 32768;

@@ -66,11 +66,104 @@ const ALLOWED_TOPICS = new Set([
 /** Fallback when classification fails outright. */
 const FALLBACK_TOPIC = "tech";
 
+const TOPIC_KEYWORDS: Array<{ topic: string; pattern: RegExp }> = [
+  {
+    topic: "ai",
+    pattern:
+      /\b(ai|llm|llms|gpt|claude|gemini|deepseek|openai|anthropic|transformer|model|neural|rag|agent|inference|machine learning|ml|embedding|diffusion)\b/i,
+  },
+  {
+    topic: "security",
+    pattern:
+      /\b(security|cve|vulnerability|exploit|breach|ransomware|malware|zero-day|auth|oauth|xss|ssrf|csrf|tls|encryption|pentest|phishing|backdoor)\b/i,
+  },
+  {
+    topic: "systems",
+    pattern:
+      /\b(kernel|linux|rust|c\+\+|zig|golang|compiler|wasm|webassembly|distributed|consensus|raft|ebpf|memory|cpu|gpu|simd|concurrency|posix)\b/i,
+  },
+  {
+    topic: "database",
+    pattern:
+      /\b(postgres|postgresql|sqlite|mysql|redis|valkey|duckdb|clickhouse|sql|database|index|b-tree|lsm|pgvector|drizzle|prisma)\b/i,
+  },
+  {
+    topic: "devops",
+    pattern:
+      /\b(docker|kubernetes|k8s|terraform|ci\/cd|github actions|helm|prometheus|observability|otel|opentelemetry|container|deployment|sre)\b/i,
+  },
+  {
+    topic: "cloud",
+    pattern: /\b(aws|cloudflare|vercel|gcp|azure|s3|r2|serverless|workers|edge|cdn|lambda|vpc)\b/i,
+  },
+  {
+    topic: "networking",
+    pattern:
+      /\b(http|http\/3|quic|tcp|udp|dns|bgp|tls|websocket|grpc|proxy|load balancer|nginx|envoy)\b/i,
+  },
+  {
+    topic: "frontend",
+    pattern:
+      /\b(react|next\.js|nextjs|vue|svelte|css|tailwind|dom|browser|webpack|vite|ui|accessibility|a11y)\b/i,
+  },
+  {
+    topic: "backend",
+    pattern:
+      /\b(api|rest|graphql|hono|express|fastapi|django|bun|node\.js|deno|microservice|queue|bullmq)\b/i,
+  },
+  {
+    topic: "typescript",
+    pattern: /\b(typescript|ts|javascript|js|ecmascript|zod|biome)\b/i,
+  },
+  {
+    topic: "tools",
+    pattern: /\b(cli|git|neovim|vscode|ide|linter|debugger|benchmark|sdk|open-source|github)\b/i,
+  },
+];
+
+/**
+ * Zero-cost deterministic topic classifier used during normalization so we
+ * never burn N LLM calls across raw ingested items before filtering/clustering.
+ */
+export function inferTopicsDeterministically(
+  title: string,
+  summary: string | null,
+  hints: string[] = [],
+): string[] {
+  const found: string[] = [];
+  const add = (topic: string) => {
+    const normalized = topic.trim().toLowerCase();
+    if (ALLOWED_TOPICS.has(normalized) && !found.includes(normalized)) {
+      found.push(normalized);
+    }
+  };
+
+  for (const hint of hints) {
+    add(hint);
+  }
+
+  const haystack = `${title} ${summary || ""}`;
+  for (const { topic, pattern } of TOPIC_KEYWORDS) {
+    if (found.length >= 3) break;
+    if (pattern.test(haystack)) {
+      add(topic);
+    }
+  }
+
+  return found.length > 0 ? found.slice(0, 3) : [FALLBACK_TOPIC];
+}
+
 export async function extractTopics(
   title: string,
   summary: string | null,
   hints: string[] = [],
+  options?: { useLlm?: boolean },
 ): Promise<string[]> {
+  const deterministic = inferTopicsDeterministically(title, summary, hints);
+  if (!options?.useLlm || deterministic[0] !== FALLBACK_TOPIC) {
+    return deterministic;
+  }
+
   const prompt = `${untrustedPreamble()}
 
 Classify the following tech news item into 1 to 3 distinct categories (e.g., ai, frontend, backend, database, systems, devops, security, design, mobile, networking). Return ONLY a comma-separated list of lowercase topics.
@@ -83,6 +176,7 @@ ${fenceUntrusted("Hints", hints.join(", "))}`;
     const response = await generateCompletion(
       prompt,
       "You are a strict technical classifier. You output nothing but comma-separated lowercase keywords.",
+      { temperature: 0.1, maxTokens: 40 },
     );
 
     const topics = response
@@ -93,19 +187,13 @@ ${fenceUntrusted("Hints", hints.join(", "))}`;
       .filter((t) => ALLOWED_TOPICS.has(t))
       .slice(0, 3);
 
-    return topics.length > 0 ? topics : [FALLBACK_TOPIC];
+    return topics.length > 0 ? topics : deterministic;
   } catch (error) {
-    /**
-     * A failed classification used to be swallowed with a bare `catch`, which
-     * made an exhausted API quota or a missing key indistinguishable from a
-     * genuinely untopical story. The whole run then looked healthy while every
-     * story was tagged with the same placeholder.
-     */
     logger.warn(
       { err: error instanceof Error ? error.message : String(error), title: title.slice(0, 80) },
-      "Topic classification failed — falling back to a single generic topic",
+      "Topic classification failed — falling back to deterministic topic",
     );
-    return [FALLBACK_TOPIC];
+    return deterministic;
   }
 }
 
@@ -159,7 +247,11 @@ export async function normalizeSignals(
         const freshnessScore = calculateFreshnessScore(safeDate, now);
         const engagementScore = calculateEngagementScore(signal.upvotes, signal.comments);
 
-        const topics = await extractTopics(signal.title, signal.summary || null, signal.topicHints);
+        const topics = inferTopicsDeterministically(
+          signal.title,
+          signal.summary || null,
+          signal.topicHints,
+        );
 
         return {
           id: crypto.randomUUID(),

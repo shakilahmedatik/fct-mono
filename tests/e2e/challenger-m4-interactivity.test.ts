@@ -144,7 +144,8 @@ const { AudioDigestPlayer } = await import(
   "../../apps/console/src/app/(app)/dashboard/components/audio-digest-player"
 );
 const PreferencesPage = (await import("../../apps/console/src/app/(app)/preferences/page")).default;
-const BillingPage = (await import("../../apps/console/src/app/(app)/billing/page")).default;
+const BillingPage = (await import("../../apps/console/src/app/(app)/billing/billing-client"))
+  .default;
 
 import { ThemeProvider } from "../../packages/ui/src";
 
@@ -669,7 +670,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
       // The subscription is fetched from the real endpoint.
       const billingSrc = fs.readFileSync(
-        path.join(APPS_PATH, "console/src/app/(app)/billing/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/billing/billing-client.tsx"),
         "utf8",
       );
       expect(billingSrc.includes("client.billing.subscription.$get()")).toBeTrue();
@@ -704,7 +705,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
     test("3.2 Plan upgrade modal: verifies Dialog structure, upgrade tier cards, and close action", () => {
       const billingSrc = fs.readFileSync(
-        path.join(APPS_PATH, "console/src/app/(app)/billing/page.tsx"),
+        path.join(APPS_PATH, "console/src/app/(app)/billing/billing-client.tsx"),
         "utf8",
       );
 

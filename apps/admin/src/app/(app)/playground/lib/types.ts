@@ -80,7 +80,7 @@ export interface LogEntry {
  * configuration, so none of them travel from the browser. The status object
  * therefore reports readiness (`isConfigured` / `isAvailable`) instead.
  */
-export type AIProviderId = "local" | "openrouter" | "openai" | "gemini" | "anthropic";
+export type AIProviderId = "deepseek" | "local" | "openrouter" | "openai" | "gemini" | "anthropic";
 
 export interface AISettings {
   activeProvider: AIProviderId;

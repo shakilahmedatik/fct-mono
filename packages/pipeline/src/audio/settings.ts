@@ -3,6 +3,8 @@
 // Modeled directly after First Cup Tech v1 audio-settings & provider registry
 // =============================================================================
 
+import { loadPersistedSetting, persistSetting } from "../settings-store";
+
 export type AudioProviderId = "elevenlabs" | "deepgram" | "kokoro" | "openai";
 
 export interface AudioSettings {
@@ -49,12 +51,12 @@ const isSet = (v?: string | null) => Boolean(v && !v.includes("your-") && v.trim
  * every call, so a process that never saved anything still sees the
  * environment configuration.
  */
-let memoryAudioSettingsCache: AudioSettings | null = null;
+const AUDIO_SETTINGS_KEY = "audio_settings";
 
 export function getDefaultAudioSettings(): AudioSettings {
   const envProvider = (process.env.AUDIO_PROVIDER || "").toLowerCase().trim();
 
-  let provider: AudioProviderId = "elevenlabs";
+  let provider: AudioProviderId = "deepgram";
   if (
     envProvider === "elevenlabs" ||
     envProvider === "deepgram" ||
@@ -62,10 +64,10 @@ export function getDefaultAudioSettings(): AudioSettings {
     envProvider === "openai"
   ) {
     provider = envProvider as AudioProviderId;
-  } else if (isSet(process.env.ELEVENLABS_API_KEY)) {
-    provider = "elevenlabs";
   } else if (isSet(process.env.DEEPGRAM_API_KEY)) {
     provider = "deepgram";
+  } else if (isSet(process.env.ELEVENLABS_API_KEY)) {
+    provider = "elevenlabs";
   } else {
     provider = "kokoro";
   }
@@ -80,31 +82,30 @@ export function getDefaultAudioSettings(): AudioSettings {
 }
 
 /**
- * Returns the effective audio settings for this process.
- *
- * Process local: see the note on `memoryAudioSettingsCache`. Synchronous
- * because it performs no I/O.
+ * Returns the effective audio settings, preferring the shared `system_setting`
+ * row in Postgres and falling back to environment defaults.
  */
-export function getAudioSettings(): AudioSettings {
-  if (memoryAudioSettingsCache) {
-    return memoryAudioSettingsCache;
-  }
-  return getDefaultAudioSettings();
+export async function getAudioSettings(): Promise<AudioSettings> {
+  const persisted = await loadPersistedSetting<Partial<AudioSettings>>(AUDIO_SETTINGS_KEY);
+  const defaults = getDefaultAudioSettings();
+  if (!persisted) return defaults;
+  return {
+    ...defaults,
+    ...persisted,
+  };
 }
 
 /**
- * Stores audio settings for this process only.
- *
- * Process local: see the note on `memoryAudioSettingsCache`. Synchronous
- * because it performs no I/O.
+ * Persists audio settings to `system_setting` so both `apps/api` and
+ * `apps/worker` see the same configuration.
  */
-export function saveAudioSettings(updates: Partial<AudioSettings>): AudioSettings {
-  const current = getAudioSettings();
+export async function saveAudioSettings(updates: Partial<AudioSettings>): Promise<AudioSettings> {
+  const current = await getAudioSettings();
   const next: AudioSettings = {
     ...current,
     ...updates,
   };
-  memoryAudioSettingsCache = next;
+  await persistSetting(AUDIO_SETTINGS_KEY, next);
   return next;
 }
 
@@ -237,7 +238,7 @@ export async function getActiveAudioSettings(): Promise<{
   provider: AudioProviderId;
   voiceId: string;
 }> {
-  const settings = getAudioSettings();
+  const settings = await getAudioSettings();
   const statuses = getAudioProviderStatuses(settings);
   const activeStatus = statuses.find((s) => s.id === settings.provider);
 
@@ -255,8 +256,12 @@ export async function getActiveAudioSettings(): Promise<{
     return { provider: activeStatus.id, voiceId };
   }
 
-  // Fallback order: elevenlabs -> deepgram -> kokoro
-  const fallback = statuses.find((s) => s.isConfigured) || statuses.find((s) => s.id === "kokoro");
+  // Fallback order: deepgram -> elevenlabs -> kokoro
+  const fallback =
+    statuses.find((s) => s.id === "deepgram" && s.isConfigured) ||
+    statuses.find((s) => s.id === "elevenlabs" && s.isConfigured) ||
+    statuses.find((s) => s.isConfigured) ||
+    statuses.find((s) => s.id === "kokoro");
   const fallbackId = (fallback?.id || "kokoro") as AudioProviderId;
 
   return {

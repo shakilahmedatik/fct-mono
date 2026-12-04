@@ -117,7 +117,8 @@ const { ConsoleSidebar } = await import("../../apps/console/src/components/conso
 const LoginPage = (await import("../../apps/console/src/app/(auth)/login/page")).default;
 const DashboardPage = (await import("../../apps/console/src/app/(app)/dashboard/page")).default;
 const PreferencesPage = (await import("../../apps/console/src/app/(app)/preferences/page")).default;
-const BillingPage = (await import("../../apps/console/src/app/(app)/billing/page")).default;
+const BillingClient = (await import("../../apps/console/src/app/(app)/billing/billing-client"))
+  .default;
 
 import { ThemeProvider } from "../../packages/ui/src";
 
@@ -194,7 +195,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
     });
 
     test("1.3 Rendering authenticated routes under ConsoleShell strictly includes ConsoleSidebar", () => {
-      const authRoutes = ["/dashboard", "/preferences", "/billing", "/"];
+      const authRoutes = ["/dashboard", "/preferences", "/security", "/"];
 
       for (const route of authRoutes) {
         currentPathname = route;
@@ -215,10 +216,11 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
         expect(inspector.contains("First Cup")).toBeTrue();
         expect(inspector.contains("Console")).toBeTrue();
 
-        // Nav items present
+        // Nav items present (Subscription hidden while BILLING_ENABLED=false)
         expect(inspector.contains('href="/dashboard"')).toBeTrue();
         expect(inspector.contains('href="/preferences"')).toBeTrue();
-        expect(inspector.contains('href="/billing"')).toBeTrue();
+        expect(inspector.contains('href="/security"')).toBeTrue();
+        expect(inspector.contains('href="/billing"')).toBeFalse();
 
         // Children rendered inside main content area
         expect(inspector.contains('id="page-content"')).toBeTrue();
@@ -232,19 +234,17 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       let inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/preferences"/)).toBeFalse();
-      expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/billing"/)).toBeFalse();
 
       // 2. /preferences active
       currentPathname = "/preferences";
       inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/preferences"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeFalse();
-      expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/billing"/)).toBeFalse();
 
-      // 3. /billing active
-      currentPathname = "/billing";
+      // 3. /security active
+      currentPathname = "/security";
       inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
-      expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/billing"/)).toBeTrue();
+      expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/security"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeFalse();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/preferences"/)).toBeFalse();
 
@@ -364,8 +364,8 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       expect(inspector.contains("Loading")).toBeTrue();
       expect(inspector.contains("Subscriber")).toBeTrue();
 
-      // Plan badge (defaults to FREE while the profile is loading)
-      expect(inspector.contains("FREE")).toBeTrue();
+      // Early Access mode replaces the FREE badge with EARLY ACCESS when billing is off
+      expect(inspector.contains("EARLY ACCESS")).toBeTrue();
 
       // External marketing link
       expect(inspector.contains("Marketing Site")).toBeTrue();
@@ -460,8 +460,8 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
       // The greeting falls back to the generic one without a signed-in profile.
       expect(html.includes("Good morning")).toBeTrue();
-      // Plan badge (defaults to FREE without a profile)
-      expect(html.includes("FREE SUBSCRIBER")).toBeTrue();
+      // Early Access badge replaces FREE SUBSCRIBER while billing is deferred
+      expect(html.includes("EARLY ACCESS")).toBeTrue();
       // Skeleton placeholders rendered during initial load
       expect(html.includes("animate-pulse") || html.includes("Skeleton")).toBeTrue();
 
@@ -475,7 +475,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       expect(prefHtml.includes("Subscriber Preferences")).toBeTrue();
       expect(prefHtml.includes("Tracked Tech Topics")).toBeTrue();
 
-      const billHtml = renderToStaticMarkup(el(ThemeProvider, null, el(BillingPage)));
+      const billHtml = renderToStaticMarkup(el(ThemeProvider, null, el(BillingClient)));
       // Under SSR the effect that loads the subscription has not run, so the
       // page renders its "not reported yet" state. The price is never
       // fabricated.

@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "bun --watch src/index.ts",
+    "daily": "bun run src/run-daily.ts",
     "build": "bun build src/index.ts --target bun --outdir dist",
     "start": "bun dist/index.js",
     "typecheck": "tsc --noEmit",

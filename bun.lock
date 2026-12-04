@@ -173,6 +173,7 @@
         "@google/genai": "^2.28.0",
         "@huggingface/transformers": "^3.8.1",
         "@repo/db": "workspace:*",
+        "@repo/shared-types": "workspace:*",
         "@types/sanitize-html": "^2.16.2",
         "bullmq": "^6.3.11",
         "drizzle-orm": "^0.45.4",

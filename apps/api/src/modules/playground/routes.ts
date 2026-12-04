@@ -6,6 +6,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { db, schema } from "@repo/db";
 import {
+  AI_PROVIDER_IDS,
   type AIProviderConfig,
   type AIProviderId,
   type AISettings,
@@ -90,13 +91,7 @@ function withoutKeyMaterial<T extends object>(provider: T): T {
 
 const sessionIdSchema = z.object({ sessionId: z.string().min(1) });
 
-const KNOWN_AI_PROVIDER_IDS: AIProviderId[] = [
-  "local",
-  "openrouter",
-  "openai",
-  "anthropic",
-  "gemini",
-];
+const KNOWN_AI_PROVIDER_IDS: readonly AIProviderId[] = AI_PROVIDER_IDS;
 
 /**
  * Validate a user-supplied RSS feed URL.

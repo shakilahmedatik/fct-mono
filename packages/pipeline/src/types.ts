@@ -166,6 +166,13 @@ export interface PipelineOptions {
   limit?: number;
   triggerSource?: "cron" | "admin" | "manual" | "playground";
   userId?: string;
+  /**
+   * Execution mode:
+   * - `"queue"` (default): enqueues audio & delivery jobs onto BullMQ.
+   * - `"direct"`: synthesizes audio and delivers directly in-process (for
+   *   single-shot GitHub Actions / CLI runs without Redis).
+   */
+  mode?: "queue" | "direct";
 }
 
 export interface PipelineReport {

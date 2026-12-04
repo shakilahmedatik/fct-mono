@@ -205,9 +205,16 @@ export class LLMEmptyCompletionError extends Error {
   }
 }
 
+export interface CompletionOptions {
+  temperature?: number;
+  maxTokens?: number;
+  responseFormat?: "text" | "json_object";
+}
+
 export async function generateCompletion(
   prompt: string,
   systemPrompt = "You are a professional technology journalist.",
+  options?: CompletionOptions,
 ): Promise<string> {
   const storeConfig = aiConfigStorage.getStore();
   const activeConfig = storeConfig || (await getActiveAIConfig());
@@ -222,6 +229,9 @@ export async function generateCompletion(
     );
   }
 
+  const isDeepSeek =
+    activeConfig.id === "deepseek" || activeConfig.baseURL.includes("api.deepseek.com");
+
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= MAX_COMPLETION_ATTEMPTS; attempt++) {
@@ -233,8 +243,17 @@ export async function generateCompletion(
           { role: "system", content: systemPrompt },
           { role: "user", content: prompt },
         ],
-        temperature: 0.7,
-        max_tokens: 2000,
+        temperature: options?.temperature ?? 0.7,
+        max_tokens: options?.maxTokens ?? 2000,
+        ...(options?.responseFormat === "json_object"
+          ? { response_format: { type: "json_object" } }
+          : {}),
+        // DeepSeek's `deepseek-flash` enables thinking mode by default, which
+        // emits extra hidden reasoning tokens billed at output rates. Turn it
+        // off for fast, low-cost summarization and JSON curation.
+        ...(isDeepSeek && model !== "deepseek-reasoner" ? { thinking: { type: "disabled" } } : {}),
+      } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & {
+        thinking?: { type: "disabled" | "enabled" };
       });
 
       const choice = response.choices?.[0];

@@ -216,31 +216,52 @@ describe("POST /digests/:id/feedback — cross-user denial", () => {
 });
 
 describe("POST /digests/trigger — plan entitlement", () => {
-  it("does not entitle the FREE plan", () => {
-    expect(canTriggerGeneration("FREE")).toBe(false);
-    expect(canTriggerGeneration("PRO")).toBe(true);
-    expect(canTriggerGeneration(null)).toBe(false);
-    expect(canTriggerGeneration(undefined)).toBe(false);
+  it("allows any signed-in user during Early Access (billingEnabled=false)", () => {
+    expect(canTriggerGeneration("FREE", false)).toBe(true);
+    expect(canTriggerGeneration("PRO", false)).toBe(true);
+    expect(canTriggerGeneration(null, false)).toBe(true);
+  });
+
+  it("does not entitle the FREE plan when billing is enabled", () => {
+    expect(canTriggerGeneration("FREE", true)).toBe(false);
+    expect(canTriggerGeneration("PRO", true)).toBe(true);
+    expect(canTriggerGeneration(null, true)).toBe(false);
+    expect(canTriggerGeneration(undefined, true)).toBe(false);
     // Case-sensitive: the stored enum value is the only accepted value.
-    expect(canTriggerGeneration("pro")).toBe(false);
+    expect(canTriggerGeneration("pro", true)).toBe(false);
   });
 
-  it("refuses a FREE user and enqueues nothing", async () => {
-    const status = await statusOf(() => service.triggerGeneration("free_user", "FREE"));
+  it("refuses a FREE user when billing is enabled and enqueues nothing", async () => {
+    const status = await statusOf(() =>
+      service.triggerGeneration("free_user", "FREE", { billingEnabled: true }),
+    );
 
     expect(status).toBe(403);
     expect(queueAdds).toHaveLength(0);
   });
 
-  it("refuses a request with no plan information", async () => {
-    const status = await statusOf(() => service.triggerGeneration("unknown_user", null));
+  it("refuses a request with no plan information when billing is enabled", async () => {
+    const status = await statusOf(() =>
+      service.triggerGeneration("unknown_user", null, { billingEnabled: true }),
+    );
 
     expect(status).toBe(403);
     expect(queueAdds).toHaveLength(0);
+  });
+
+  it("lets a FREE user trigger a run when billing is disabled", async () => {
+    const result = await service.triggerGeneration("early_user", "FREE", {
+      billingEnabled: false,
+    });
+
+    expect(queueAdds).toHaveLength(1);
+    expect(result.jobId).toBe(triggerJobId("early_user"));
   });
 
   it("lets a PRO user trigger a run, with a deterministic job id", async () => {
-    const result = await service.triggerGeneration("pro_user", "PRO");
+    const result = await service.triggerGeneration("pro_user", "PRO", {
+      billingEnabled: true,
+    });
 
     expect(queueAdds).toHaveLength(1);
     expect(result.jobId).toBe(triggerJobId("pro_user"));

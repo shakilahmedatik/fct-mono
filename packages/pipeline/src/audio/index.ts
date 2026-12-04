@@ -497,7 +497,9 @@ async function generateWithKokoro(request: AudioGenerationRequest): Promise<Audi
     try {
       const transformers = await import("@huggingface/transformers");
       transformers.env.allowLocalModels = true;
-      transformers.env.remoteHost = "https://hf-mirror.com";
+      if (process.env.HF_ENDPOINT) {
+        transformers.env.remoteHost = process.env.HF_ENDPOINT;
+      }
 
       // Ensure Tensor always has location = 'cpu'
       if (transformers.Tensor) {
@@ -551,9 +553,14 @@ async function generateWithKokoro(request: AudioGenerationRequest): Promise<Audi
     offset += arr.length;
   }
 
-  // Convert Float32Array to 16-bit PCM for WAV
+  // Convert Float32Array to 16-bit signed PCM for universal WAV playback and smaller object size
+  const pcm16 = new Int16Array(combinedAudio.length);
+  for (let i = 0; i < combinedAudio.length; i++) {
+    const sample = Math.max(-1, Math.min(1, combinedAudio[i] ?? 0));
+    pcm16[i] = sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff);
+  }
   const wav = new WaveFile();
-  wav.fromScratch(1, sampleRate, "32f", combinedAudio);
+  wav.fromScratch(1, sampleRate, "16", pcm16);
   const audioBuffer = Buffer.from(wav.toBuffer());
 
   return {

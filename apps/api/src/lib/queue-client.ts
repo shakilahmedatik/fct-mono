@@ -27,6 +27,10 @@ export const audioQueue = queues.audio;
 export const deliveryQueue = queues.telegram;
 export const emailQueue = queues.email;
 
+export function isDirectQueueMode(): boolean {
+  return process.env.QUEUE_MODE === "direct";
+}
+
 export async function enqueueDigestGeneration(data: {
   userId?: string;
   type?: "daily_audio" | "weekly_newsletter";
@@ -38,6 +42,12 @@ export async function enqueueDigestGeneration(data: {
    */
   jobId?: string;
 }) {
+  if (isDirectQueueMode()) {
+    throw new Error(
+      "On-demand queue dispatch is disabled when QUEUE_MODE=direct. Daily digests run on the scheduled GitHub Actions workflow.",
+    );
+  }
+
   // `jobId` is an option, not job data: keep it out of the payload that is
   // written to Redis.
   const { jobId, ...payload } = data;

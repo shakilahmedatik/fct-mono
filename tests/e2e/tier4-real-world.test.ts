@@ -53,19 +53,18 @@ describe("Tier 4: Real-World Scenarios", () => {
 
     // Verify brand header and navigation links
     expect(layoutContent).toContain("First Cup");
-    expect(layoutContent).toContain("Pricing");
     expect(layoutContent).toContain("Contact");
     expect(layoutContent).toContain("Console");
 
-    // Verify landing page highlights: Hero, CTA, executive intelligence value prop
-    expect(landingContent.toLowerCase()).toContain("executive");
+    // Verify landing page highlights: Hero, CTA, honest value prop
+    expect(landingContent).toContain("Valuable Tech News");
     expect(landingContent).toContain("Briefing");
 
-    // Step 2: Visitor inspects pricing page
+    // Step 2: Visitor checks dormant pricing gate
     const pricingPath = path.join(APPS_PATH, "web/src/app/pricing/page.tsx");
     expect(fs.existsSync(pricingPath)).toBeTrue();
     const pricingContent = fs.readFileSync(pricingPath, "utf8");
-    expect(pricingContent).toContain("Pricing");
+    expect(pricingContent).toContain("isBillingEnabled");
 
     // Step 3: Visitor switches theme to light mode via ThemeToggle
     dom.localStorage.setItem("fc-theme", "light");

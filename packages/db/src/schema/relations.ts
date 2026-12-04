@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm";
-import { audioBriefs, digestItems, digests } from "./digests";
+import { audioBriefs, deliveryAttempts, digestItems, digests } from "./digests";
 import { feedback, itemInteractions } from "./feedback";
 import { stories, storyMemberships } from "./stories";
 import { accounts, sessions, twoFactors, userPreferences, users } from "./users";
@@ -13,6 +13,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
     references: [userPreferences.userId],
   }),
   digests: many(digests),
+  deliveryAttempts: many(deliveryAttempts),
   feedback: many(feedback),
   itemInteractions: many(itemInteractions),
 }));
@@ -48,6 +49,7 @@ export const digestsRelations = relations(digests, ({ one, many }) => ({
     fields: [digests.id],
     references: [audioBriefs.digestId],
   }),
+  deliveryAttempts: many(deliveryAttempts),
   feedback: many(feedback),
 }));
 
@@ -67,6 +69,17 @@ export const audioBriefsRelations = relations(audioBriefs, ({ one }) => ({
   digest: one(digests, {
     fields: [audioBriefs.digestId],
     references: [digests.id],
+  }),
+}));
+
+export const deliveryAttemptsRelations = relations(deliveryAttempts, ({ one }) => ({
+  digest: one(digests, {
+    fields: [deliveryAttempts.digestId],
+    references: [digests.id],
+  }),
+  user: one(users, {
+    fields: [deliveryAttempts.userId],
+    references: [users.id],
   }),
 }));
 

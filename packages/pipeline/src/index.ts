@@ -5,17 +5,20 @@
 
 // AI
 export {
+  AI_PROVIDER_IDS,
   type AIProviderConfig,
   type AIProviderId,
   type AIProviderStatus,
   type AISettings,
   aiConfigStorage,
+  type CompletionOptions,
   generateCompletion,
   generateEmbedding,
   getActiveAIConfig,
   getAIConfigForProvider,
   getAIProviderStatuses,
   getAISettings,
+  getDefaultAISettings,
   saveAISettings,
   testAIConnection,
   toSerializableAIConfig,

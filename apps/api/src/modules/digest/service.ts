@@ -1,19 +1,10 @@
+import { canTriggerManualDigest, isBillingEnabled } from "@repo/shared-types/entitlements";
 import type { FeedbackType } from "@repo/shared-types/enums";
 import { HTTPException } from "hono/http-exception";
 import { enqueueDigestGeneration } from "../../lib/queue-client";
 import { redis } from "../../lib/redis";
 import { logger } from "../../middleware/logger";
 import { type DigestFilters, digestRepository } from "./repository";
-
-/**
- * Plans allowed to request an on-demand digest run.
- *
- * `POST /digests/trigger` enqueues a complete LLM + TTS pipeline, so it is not a
- * free action: any authenticated account could previously call it, on any plan,
- * and each accepted call became three paid jobs (`attempts: 3`) because the job
- * id was not deterministic. The `FREE` plan is deliberately NOT entitled.
- */
-const ENTITLED_TRIGGER_PLANS = new Set(["PRO"]);
 
 /**
  * Minimum spacing between two manual runs for the same user.
@@ -23,8 +14,12 @@ const ENTITLED_TRIGGER_PLANS = new Set(["PRO"]);
  */
 export const TRIGGER_COOLDOWN_SECONDS = 300;
 
-export function canTriggerGeneration(plan: string | null | undefined): boolean {
-  return typeof plan === "string" && ENTITLED_TRIGGER_PLANS.has(plan);
+export function canTriggerGeneration(
+  plan: string | null | undefined,
+  billingEnabled: boolean = isBillingEnabled(),
+): boolean {
+  if (!billingEnabled) return true;
+  return canTriggerManualDigest(plan, { billingEnabled: true });
 }
 
 /**
@@ -132,8 +127,13 @@ export function createDigestService(deps: DigestDependencies) {
       });
     },
 
-    async triggerGeneration(userId: string, plan: string | null | undefined) {
-      if (!canTriggerGeneration(plan)) {
+    async triggerGeneration(
+      userId: string,
+      plan: string | null | undefined,
+      options?: { billingEnabled?: boolean },
+    ) {
+      const billingEnabled = options?.billingEnabled ?? isBillingEnabled();
+      if (!canTriggerGeneration(plan, billingEnabled)) {
         throw new HTTPException(403, {
           message:
             "On-demand digest generation requires a PRO subscription. Upgrade your plan to trigger a run.",

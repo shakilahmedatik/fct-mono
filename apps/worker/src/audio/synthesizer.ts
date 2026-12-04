@@ -1,23 +1,38 @@
 import { db, schema } from "@repo/db";
+import { getAudioSettings } from "@repo/pipeline";
 import { eq } from "drizzle-orm";
 import { workerLogger } from "../lib/logger";
 import { DeepgramProvider } from "./providers/deepgram";
 import { ElevenLabsProvider } from "./providers/elevenlabs";
+import { KokoroProvider } from "./providers/kokoro";
 import { uploadAudioBuffer } from "./storage/s3";
 import type { AudioProvider, AudioSynthesisResult } from "./types";
 import { assertPlausibleSpeech, estimateScriptDurationSec } from "./validate";
 
 /**
- * The failover cascade.
+ * The failover cascade: Deepgram (1st) -> ElevenLabs (2nd) -> local Kokoro (3rd).
  *
- * Every provider is a *paid* narration service that returns real speech, and
- * every one of them is skipped when it is not configured. There is deliberately
- * no always-available local fallback: a provider that cannot be verified is not
- * allowed to stand in for one that can, because the difference between "no
- * audio" and "an audio file that is not speech" is the difference between an
- * honest text digest and a briefing that lies about its own length.
+ * The active provider persisted in `system_setting` is tried first when
+ * configured, followed by the remaining cascade order so a cloud outage or
+ * exhausted quota falls back to ElevenLabs and then local Kokoro ONNX without
+ * dropping the daily audio brief.
  */
-const providers: AudioProvider[] = [new ElevenLabsProvider(), new DeepgramProvider()];
+const DEFAULT_PROVIDER_CASCADE: AudioProvider[] = [
+  new DeepgramProvider(),
+  new ElevenLabsProvider(),
+  new KokoroProvider(),
+];
+
+async function orderedProviders(): Promise<AudioProvider[]> {
+  try {
+    const settings = await getAudioSettings();
+    const preferred = DEFAULT_PROVIDER_CASCADE.find((p) => p.name === settings.provider);
+    if (!preferred) return DEFAULT_PROVIDER_CASCADE;
+    return [preferred, ...DEFAULT_PROVIDER_CASCADE.filter((p) => p.name !== preferred.name)];
+  } catch {
+    return DEFAULT_PROVIDER_CASCADE;
+  }
+}
 
 /**
  * Synthesize, store and persist the audio brief for one digest.
@@ -42,7 +57,7 @@ export async function synthesizeAudioWithFailover(
   let synthesisResult: AudioSynthesisResult | null = null;
   const attempts: Array<{ provider: string; error: string }> = [];
 
-  for (const provider of providers) {
+  for (const provider of await orderedProviders()) {
     if (!provider.isConfigured()) {
       continue;
     }

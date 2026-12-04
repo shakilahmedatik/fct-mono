@@ -1,24 +1,15 @@
 import { createApiClient } from "@repo/api-client";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  StatCard,
-} from "@repo/ui";
+import { Badge, Button, Card, CardDescription, CardHeader, CardTitle } from "@repo/ui";
 import {
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   Clock,
   Headphones,
-  Shield,
+  Mail,
+  Send,
+  ShieldCheck,
   Sparkles,
-  Star,
-  TrendingUp,
-  Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { AudioDigestPreview, type LatestBriefingData } from "../components/audio-digest-preview";
@@ -34,7 +25,7 @@ async function getLatestBriefing(): Promise<LatestBriefingData | null> {
 
     return {
       title: data.digest.title || "Daily Engineering Digest",
-      durationSec: data.digest.audioBrief?.durationSec || 192,
+      durationSec: data.digest.audioBrief?.durationSec || 180,
       items: (data.digest.items || []).slice(0, 3).map((item) => ({
         id: item.id,
         title: item.title,
@@ -58,7 +49,6 @@ export default async function HomePage() {
       {/* ================================================================= */}
       <section className="relative w-full overflow-hidden py-20 md:py-28 flex flex-col items-center text-center px-4 sm:px-6">
         <div className="relative z-10 max-w-4xl mx-auto flex flex-col items-center">
-          {/* Announcement Badge */}
           <Badge
             variant="success"
             className="mb-6 px-3.5 py-1 text-xs font-semibold gap-2 shadow-xs"
@@ -68,23 +58,20 @@ export default async function HomePage() {
               <span className="relative inline-flex rounded-full h-2 w-2 bg-accent" />
             </span>
             <Sparkles className="h-3.5 w-3.5 text-accent" />
-            <span>New: AI-curated audio briefs</span>
+            <span>Early Access — Free Daily Tech Briefings</span>
           </Badge>
 
-          {/* Headline */}
           <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-foreground leading-[1.08]">
-            Synthesized Tech Briefings{" "}
+            Valuable Tech News{" "}
             <span className="text-accent block sm:inline">Before Your First Sip.</span>
           </h1>
 
-          {/* Subtitle */}
           <p className="mt-6 max-w-2xl text-lg sm:text-xl text-muted-foreground leading-relaxed">
-            Stop drowning in 50 browser tabs. Every morning at 7:00 AM, First Cup reads GitHub,
-            Hacker News, arXiv, and 500+ engineering blogs to produce a 3-minute executive audio
-            briefing tailored specifically to your tech stack.
+            First Cup does the hard part for you—hunting down the freshest, most worthwhile
+            engineering, AI, and security stories from the wild every morning and distilling them
+            into one crisp read and a 3-minute audio brief.
           </p>
 
-          {/* Action Buttons */}
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             <a href={appUrl("/")}>
               <Button
@@ -92,65 +79,28 @@ export default async function HomePage() {
                 size="lg"
                 className="gap-2 text-base px-8 h-12 shadow-md cursor-pointer"
               >
-                <span>Get Started Free</span>
+                <span>Open Console</span>
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </a>
             <a href="#preview">
               <Button variant="outline" size="lg" className="h-12 px-6 gap-2 cursor-pointer">
                 <Headphones className="h-4 w-4 text-accent" />
-                <span>Listen to Sample</span>
+                <span>Preview Today&apos;s Brief</span>
               </Button>
             </a>
           </div>
 
-          {/* Trust Guarantees */}
           <div className="mt-10 flex flex-wrap items-center justify-center gap-6 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-accent" /> Telegram & WhatsApp Delivery
+              <CheckCircle2 className="h-4 w-4 text-accent" /> Telegram &amp; Email Delivery
             </span>
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-accent" /> Studio Audio Quality
+              <CheckCircle2 className="h-4 w-4 text-accent" /> 3-Minute Audio Edition
             </span>
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-accent" /> Zero Sponsored Fluff
+              <CheckCircle2 className="h-4 w-4 text-accent" /> Zero Hype or Clickbait
             </span>
-          </div>
-
-          {/* Social Proof KPI Cards (StatCards) */}
-          <div className="mt-14 grid grid-cols-2 lg:grid-cols-4 gap-4 w-full max-w-4xl text-left">
-            <StatCard
-              title="Briefing Duration"
-              value="3 Min"
-              change="Time-capped"
-              trend="neutral"
-              subtitle="Zero fluff, pure signal"
-              icon={<Clock className="h-4 w-4 text-accent" />}
-            />
-            <StatCard
-              title="Sources Scanned"
-              value="500+"
-              change="+14 feeds"
-              trend="positive"
-              subtitle="GitHub, HN, blogs & arXiv"
-              icon={<Sparkles className="h-4 w-4 text-accent" />}
-            />
-            <StatCard
-              title="Active Leaders"
-              value="12,000+"
-              change="4.9/5 stars"
-              trend="positive"
-              subtitle="Staff & Principal engineers"
-              icon={<TrendingUp className="h-4 w-4 text-accent" />}
-            />
-            <StatCard
-              title="Signal Accuracy"
-              value="99.4%"
-              change="Cosine filtered"
-              trend="positive"
-              subtitle="Deduplicated vector clusters"
-              icon={<Shield className="h-4 w-4 text-accent" />}
-            />
           </div>
         </div>
 
@@ -161,7 +111,7 @@ export default async function HomePage() {
       </section>
 
       {/* ================================================================= */}
-      {/* 2. Feature Grid Section (6 Cards with Lucide Icons)               */}
+      {/* 2. Value Proposition Grid                                         */}
       {/* ================================================================= */}
       <section
         id="features"
@@ -169,14 +119,14 @@ export default async function HomePage() {
       >
         <div className="text-center max-w-2xl mx-auto mb-16">
           <Badge variant="outline" className="mb-4">
-            Engineered for Velocity
+            Why First Cup
           </Badge>
           <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
-            Everything Tech Leaders Need Before Standup
+            Stay Sharp Without Opening Fifty Tabs
           </h2>
           <p className="mt-3 text-muted-foreground text-base">
-            Engineered specifically for CTOs, Staff Engineers, and Engineering Directors who require
-            high architectural signal with zero wasted time.
+            Built for engineers, architects, and builders who want the real story behind
+            today&apos;s releases—without wading through noise.
           </p>
         </div>
 
@@ -186,10 +136,10 @@ export default async function HomePage() {
               <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
                 <Clock className="h-5 w-5" />
               </div>
-              <CardTitle>3-Minute Strict Timebox</CardTitle>
+              <CardTitle>Strictly 3 Minutes</CardTitle>
               <CardDescription>
-                Briefings are mathematically constrained to 3 minutes. Perfect for your morning
-                pour-over or commute without rabbit-hole fatigue.
+                One focused daily edition covering the stories that actually matter—sized for your
+                morning coffee instead of an hour of scrolling.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -199,10 +149,10 @@ export default async function HomePage() {
               <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
                 <Headphones className="h-5 w-5" />
               </div>
-              <CardTitle>Studio Audio Generation</CardTitle>
+              <CardTitle>Listen Anywhere</CardTitle>
               <CardDescription>
-                Ultra-natural neural voices specifically trained on technical pronunciation: from
-                FP8 quantization and eBPF to distributed consensus algorithms.
+                Every edition ships with a spoken audio briefing so you can catch up on your
+                commute, walk, or before standup.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -210,12 +160,12 @@ export default async function HomePage() {
           <Card className="hover:border-accent/40 transition-colors">
             <CardHeader>
               <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
-                <Sparkles className="h-5 w-5" />
+                <ShieldCheck className="h-5 w-5" />
               </div>
-              <CardTitle>Vector-Clustered Signal</CardTitle>
+              <CardTitle>Substance Over Noise</CardTitle>
               <CardDescription>
-                Cosine embedding clusters consolidate stories breaking simultaneously across GitHub,
-                Hacker News, and blogs into a single concise brief.
+                We skip generic listicles, PR hype, and hollow announcements so you only see work
+                worth your engineering attention.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -223,12 +173,12 @@ export default async function HomePage() {
           <Card className="hover:border-accent/40 transition-colors">
             <CardHeader>
               <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
-                <Shield className="h-5 w-5" />
+                <Send className="h-5 w-5" />
               </div>
-              <CardTitle>Source Credibility Filter</CardTitle>
+              <CardTitle>Telegram Delivery</CardTitle>
               <CardDescription>
-                Automated heuristics aggressively discard marketing fluff, paid PR announcements,
-                and sponsored articles to preserve high technical fidelity.
+                Connect your Telegram account once and receive the daily brief and audio note
+                directly inside your chat every morning.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -236,12 +186,12 @@ export default async function HomePage() {
           <Card className="hover:border-accent/40 transition-colors">
             <CardHeader>
               <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
-                <Zap className="h-5 w-5" />
+                <Mail className="h-5 w-5" />
               </div>
-              <CardTitle>Instant Messenger Delivery</CardTitle>
+              <CardTitle>Clean Email Editions</CardTitle>
               <CardDescription>
-                Briefings arrive directly inside your Telegram, WhatsApp, or private RSS reader at
-                7:00 AM your local time before you open your laptop.
+                Prefer your inbox? Get a crisp morning summary with direct links to original sources
+                and why each story matters.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -249,12 +199,12 @@ export default async function HomePage() {
           <Card className="hover:border-accent/40 transition-colors">
             <CardHeader>
               <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center mb-2 border border-accent/20">
-                <TrendingUp className="h-5 w-5" />
+                <BookOpen className="h-5 w-5" />
               </div>
-              <CardTitle>Personalized Tech Graph</CardTitle>
+              <CardTitle>Searchable Web Archive</CardTitle>
               <CardDescription>
-                Fine-tune topic weights to match your actual stack: Rust, Kubernetes, LLM inference,
-                Postgres, or cloud security architectures.
+                Read today&apos;s edition or revisit past briefings anytime in the web console or
+                public briefing archive.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -262,186 +212,67 @@ export default async function HomePage() {
       </section>
 
       {/* ================================================================= */}
-      {/* 3. Social Proof & Testimonials Section                             */}
-      {/* ================================================================= */}
-      <section className="w-full max-w-6xl mx-auto py-20 px-4 sm:px-6 border-t border-border/40">
-        <div className="text-center max-w-2xl mx-auto mb-14">
-          <Badge variant="outline" className="mb-4">
-            Executive Endorsements
-          </Badge>
-          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
-            Trusted by Leaders at Scale
-          </h2>
-          <div className="mt-4 flex items-center justify-center gap-1.5">
-            {Array.from({ length: 5 }, (_, i) => (
-              <Star key={`hero-star-${i}`} className="h-5 w-5 fill-amber-400 text-amber-400" />
-            ))}
-            <span className="ml-2 text-sm font-semibold text-foreground">
-              4.9/5 from 12,000+ technology leaders
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="p-6 flex flex-col justify-between">
-            <CardContent className="p-0">
-              <div className="flex gap-1 mb-4 text-amber-400">
-                {Array.from({ length: 5 }, (_, i) => (
-                  <Star key={`t1-star-${i}`} className="h-4 w-4 fill-current" />
-                ))}
-              </div>
-              <p className="text-sm text-foreground leading-relaxed italic">
-                &ldquo;FirstCup completely replaced my 40 open browser tabs. I listen during my
-                morning run and arrive at daily standup knowing every breaking architectural
-                shift.&rdquo;
-              </p>
-            </CardContent>
-            <div className="mt-6 pt-4 border-t border-border/40 flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/15 text-accent font-bold text-sm">
-                SL
-              </div>
-              <div>
-                <h4 className="text-sm font-semibold text-foreground">Sarah Lin</h4>
-                <p className="text-xs text-muted-foreground">VP of Engineering at ScaleCloud</p>
-              </div>
-            </div>
-          </Card>
-
-          <Card className="p-6 flex flex-col justify-between">
-            <CardContent className="p-0">
-              <div className="flex gap-1 mb-4 text-amber-400">
-                {Array.from({ length: 5 }, (_, i) => (
-                  <Star key={`t2-star-${i}`} className="h-4 w-4 fill-current" />
-                ))}
-              </div>
-              <p className="text-sm text-foreground leading-relaxed italic">
-                &ldquo;The audio quality and pronunciation of technical terms like FP8 and eBPF are
-                astonishingly accurate. It respects my time and intelligence.&rdquo;
-              </p>
-            </CardContent>
-            <div className="mt-6 pt-4 border-t border-border/40 flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/15 text-accent font-bold text-sm">
-                MV
-              </div>
-              <div>
-                <h4 className="text-sm font-semibold text-foreground">Marcus Vance</h4>
-                <p className="text-xs text-muted-foreground">
-                  Principal Architect at DataMesh Labs
-                </p>
-              </div>
-            </div>
-          </Card>
-
-          <Card className="p-6 flex flex-col justify-between">
-            <CardContent className="p-0">
-              <div className="flex gap-1 mb-4 text-amber-400">
-                {Array.from({ length: 5 }, (_, i) => (
-                  <Star key={`t3-star-${i}`} className="h-4 w-4 fill-current" />
-                ))}
-              </div>
-              <p className="text-sm text-foreground leading-relaxed italic">
-                &ldquo;Having daily audio briefs delivered directly to our leadership Telegram
-                channel has leveled up our team&apos;s architectural decision-making
-                ten-fold.&rdquo;
-              </p>
-            </CardContent>
-            <div className="mt-6 pt-4 border-t border-border/40 flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/15 text-accent font-bold text-sm">
-                ER
-              </div>
-              <div>
-                <h4 className="text-sm font-semibold text-foreground">Elena Rostova</h4>
-                <p className="text-xs text-muted-foreground">Head of Infrastructure at FinEdge</p>
-              </div>
-            </div>
-          </Card>
-        </div>
-      </section>
-
-      {/* ================================================================= */}
-      {/* 4. FAQ Grid Section                                               */}
+      {/* 3. FAQ Grid Section                                               */}
       {/* ================================================================= */}
       <section className="w-full max-w-5xl mx-auto py-20 px-4 sm:px-6 border-t border-border/40">
         <div className="text-center max-w-2xl mx-auto mb-14">
           <Badge variant="outline" className="mb-4">
-            Got Questions?
+            FAQ
           </Badge>
           <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
-            Frequently Asked Questions
+            Common Questions
           </h2>
           <p className="mt-3 text-muted-foreground text-sm sm:text-base">
-            Everything you need to know about our daily AI tech intelligence pipeline.
+            Straight answers about what First Cup delivers each morning.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <Card className="p-6">
             <h3 className="font-semibold text-base text-foreground mb-2">
-              How are technical stories gathered and verified?
+              What kind of stories does First Cup cover?
             </h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Our automated crawlers index 500+ top engineering blogs, GitHub trending repositories,
-              arXiv preprints, and Hacker News. Vector embeddings group related stories and strip
-              out PR fluff, preserving only substantiated engineering developments.
+              Software engineering, systems architecture, AI breakthroughs, developer tools, and
+              security advisories—filtered down to the handful of developments actually worth your
+              time today.
             </p>
           </Card>
 
           <Card className="p-6">
             <h3 className="font-semibold text-base text-foreground mb-2">
-              What messaging channels are supported?
+              How do I receive the daily briefing?
             </h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              You can receive briefings via Telegram voice notes, WhatsApp messages, a private
-              podcast RSS feed (compatible with Apple Podcasts and Overcast), or directly via our
-              web console.
+              You can read and listen inside the web console, receive daily drops via Telegram, or
+              get the written edition delivered directly by email.
             </p>
           </Card>
 
           <Card className="p-6">
             <h3 className="font-semibold text-base text-foreground mb-2">
-              Can I customize my tech stack and topics?
+              When does a new edition come out?
             </h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Yes. In your Console preferences, you can dynamically configure topic weights across
-              AI/ML, Cloud Infrastructure, Distributed Systems, Web Performance, and Security.
+              A fresh global edition is published once every morning (00:00 UTC / 6:00 AM BST) so
+              the day&apos;s top stories are waiting before you start work.
             </p>
           </Card>
 
           <Card className="p-6">
             <h3 className="font-semibold text-base text-foreground mb-2">
-              What time is the daily briefing delivered?
+              Does First Cup cost anything right now?
             </h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Briefings are synthesized fresh every morning and pushed to your chosen channels at
-              7:00 AM in your local timezone, perfectly timed for your morning routine.
-            </p>
-          </Card>
-
-          <Card className="p-6">
-            <h3 className="font-semibold text-base text-foreground mb-2">
-              How does the 14-day free trial work?
-            </h3>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              You receive unrestricted access to all Pro features for 14 days without entering
-              credit card information. You can upgrade, downgrade, or cancel at any time with a
-              single click.
-            </p>
-          </Card>
-
-          <Card className="p-6">
-            <h3 className="font-semibold text-base text-foreground mb-2">
-              Do you offer team and enterprise plans?
-            </h3>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Yes! Our Team plan supports up to 5 seats with shared Slack/Discord channel
-              integration. For larger enterprises, we offer custom private repo indexing and SSO.
+              No. First Cup is currently in free Early Access—all daily briefings, audio editions,
+              and Telegram/email delivery are unlocked with no credit card required.
             </p>
           </Card>
         </div>
       </section>
 
       {/* ================================================================= */}
-      {/* 5. Final Call-to-Action Banner Card                               */}
+      {/* 4. Final Call-to-Action Banner Card                               */}
       {/* ================================================================= */}
       <section className="w-full max-w-5xl mx-auto py-20 px-4 sm:px-6">
         <Card className="relative overflow-hidden rounded-3xl border border-accent/30 bg-card p-10 md:p-16 text-center shadow-2xl">
@@ -450,11 +281,11 @@ export default async function HomePage() {
               Start Your Morning Ritual
             </Badge>
             <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground leading-tight">
-              Ready to Upgrade Your Morning Tech Signal?
+              Get Tomorrow&apos;s Briefing Ready Before You Wake Up
             </h2>
             <p className="mt-4 text-base sm:text-lg text-muted-foreground leading-relaxed">
-              Join 12,000+ engineers, founders, and architects receiving daily synthesized
-              intelligence before their first sip of coffee.
+              Sign in to the console to connect Telegram or email and start receiving your daily
+              3-minute tech edition.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
@@ -464,27 +295,15 @@ export default async function HomePage() {
                   size="lg"
                   className="h-12 px-8 text-base gap-2 cursor-pointer shadow-md"
                 >
-                  <span>Start 14-Day Free Trial</span>
+                  <span>Get Started Free</span>
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </a>
-              <Link href="/pricing">
+              <Link href="/blog">
                 <Button variant="outline" size="lg" className="h-12 px-6 cursor-pointer">
-                  Explore Pricing
+                  Read Briefing Archive
                 </Button>
               </Link>
-            </div>
-
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-6 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-accent" /> No credit card required
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-accent" /> Instant 2-minute setup
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-accent" /> Cancel anytime
-              </span>
             </div>
           </div>
         </Card>

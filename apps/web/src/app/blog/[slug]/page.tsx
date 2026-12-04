@@ -40,75 +40,6 @@ interface StaticBlogPost {
   tags: string[];
 }
 
-const STATIC_POSTS_CATALOG: Record<string, StaticBlogPost> = {
-  "state-of-quantization-2026": {
-    slug: "state-of-quantization-2026",
-    title: "The State of Open Source AI Quantization in 2026: FP8, AWQ & Private VPC Economics",
-    excerpt:
-      "Why FP8 and 4-bit KV caching are revolutionizing private cloud LLM inference economics, cutting VRAM overhead by 60% without perplexity penalties.",
-    category: "ai",
-    categoryLabel: "AI & Voice",
-    readTime: "6 min read",
-    publishedAt: "2026-10-14T07:00:00Z",
-    author: {
-      name: "Dr. Aris Thorne",
-      role: "Lead AI Architect at First Cup Tech",
-      initials: "AT",
-      bio: "Dr. Aris Thorne leads AI runtime engineering at First Cup Tech. He has spent a decade optimizing tensor compiler graphs, low-bit quantization, and real-time inference kernels.",
-    },
-    keyTakeaways: [
-      "FP8 multi-head latent attention cuts KV-cache memory consumption by 58.4% on commodity H100 clusters.",
-      "Zero perplexity loss is achieved through dynamic block-wise scaling factors across attention projections.",
-      "Enables private VPC deployment of 70B+ frontier models on dual-GPU nodes instead of eight-GPU chassis.",
-    ],
-    tags: ["ai", "quantization", "llm", "inference"],
-  },
-  "tech-pulse-2026-10-08": {
-    slug: "tech-pulse-2026-10-08",
-    title: "Next.js 16 and Bun 1.3: The Serverless Convergence",
-    excerpt:
-      "An executive overview of full-stack TypeScript runtime evolutions, standalone binary bundling, and containerized deployment models.",
-    category: "engineering",
-    categoryLabel: "Engineering",
-    readTime: "5 min read",
-    publishedAt: "2026-10-12T08:30:00Z",
-    author: {
-      name: "Elena Rostova",
-      role: "Principal Platform Engineer",
-      initials: "ER",
-      bio: "Elena specializes in distributed TypeScript runtimes and developer productivity tooling across high-scale engineering organizations.",
-    },
-    keyTakeaways: [
-      "Turborepo task hashing paired with Bun workspace resolution cuts cold CI build times from 9 minutes to under 40 seconds.",
-      "Next.js 16 partial prerendering (PPR) establishes unified static shell streaming with zero client hydration flashes.",
-      "Container footprint shrinks by 65% when bundling Next.js standalone outputs with Bun's native binary runtime.",
-    ],
-    tags: ["nextjs", "bun", "architecture", "typescript"],
-  },
-  "zero-latency-voice-agents": {
-    slug: "zero-latency-voice-agents",
-    title: "Sub-300ms Voice Synthesis: The Mechanics of Real-Time Audio AI",
-    excerpt:
-      "Analyzing full-duplex WebSocket audio pipelines, streaming chunk tokens, and edge neural codecs powering the next generation of voice assistants.",
-    category: "ai",
-    categoryLabel: "AI & Voice",
-    readTime: "7 min read",
-    publishedAt: "2026-10-10T09:15:00Z",
-    author: {
-      name: "Marcus Vance",
-      role: "Audio AI Lead",
-      initials: "MV",
-      bio: "Marcus leads audio synthesis and streaming pipeline engineering at First Cup, pioneering real-time bidirectional voice agents.",
-    },
-    keyTakeaways: [
-      "Full-duplex WebSocket connections reduce turn-taking latency from 1.2s to sub-300ms over cellular connections.",
-      "Neural codecs compress raw 24kHz studio audio to under 6kbps without acoustic degradation.",
-      "Streaming token chunks allow synthesis playback before the LLM finishes drafting complete sentences.",
-    ],
-    tags: ["voice", "ai", "websockets", "streaming"],
-  },
-};
-
 async function getBlogPost(slug: string): Promise<StaticBlogPost | null> {
   try {
     const client = createApiClient();
@@ -121,29 +52,58 @@ async function getBlogPost(slug: string): Promise<StaticBlogPost | null> {
           title: data.post.title,
           excerpt: data.post.excerpt,
           category: data.post.tags?.includes("ai") ? "ai" : "engineering",
-          categoryLabel: data.post.tags?.includes("ai") ? "AI & Voice" : "Engineering",
-          readTime: "5 min read",
+          categoryLabel: data.post.tags?.includes("ai") ? "AI" : "Engineering",
+          readTime: "4 min read",
           publishedAt: data.post.publishedAt,
           author: {
             name: "First Cup Editorial",
-            role: "Technical Intelligence",
+            role: "Daily Tech Intelligence",
             initials: "FC",
-            bio: "First Cup Editorial publishes deep engineering analyses and executive technology intelligence synthesized daily.",
+            bio: "Synthesized daily from high-signal engineering, systems, AI, and security stories.",
           },
-          keyTakeaways: [
-            "Executive signal synthesized directly from production benchmark data and community releases.",
-            "Actionable insights tailored for platform architects, CTOs, and technical decision-makers.",
-          ],
+          keyTakeaways: [],
           contentHtml: data.post.contentHtml,
           tags: data.post.tags || [],
         };
       }
     }
   } catch {
-    // Fall back to static catalog
+    // Return null so Next.js renders a clean 404 when the API or post is unavailable.
   }
 
-  return STATIC_POSTS_CATALOG[slug] || null;
+  return null;
+}
+
+async function getRelatedPosts(currentSlug: string): Promise<StaticBlogPost[]> {
+  try {
+    const client = createApiClient();
+    const res = await client.blog.posts.$get({ query: { limit: 4 } });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!data.posts) return [];
+    return data.posts
+      .filter((p) => p.slug !== currentSlug)
+      .slice(0, 2)
+      .map((p) => ({
+        slug: p.slug,
+        title: p.title,
+        excerpt: p.excerpt,
+        category: p.tags?.includes("ai") ? "ai" : "engineering",
+        categoryLabel: p.tags?.includes("ai") ? "AI" : "Engineering",
+        readTime: "4 min read",
+        publishedAt: p.publishedAt,
+        author: {
+          name: "First Cup Editorial",
+          role: "Daily Tech Intelligence",
+          initials: "FC",
+          bio: "",
+        },
+        keyTakeaways: [],
+        tags: p.tags || [],
+      }));
+  } catch {
+    return [];
+  }
 }
 
 export async function generateMetadata({ params }: BlogPostDetailProps): Promise<Metadata> {
@@ -167,6 +127,8 @@ export default async function BlogPostPage({ params }: BlogPostDetailProps) {
   if (!post) {
     notFound();
   }
+
+  const relatedPosts = await getRelatedPosts(post.slug);
 
   const dateStr = new Date(post.publishedAt).toLocaleDateString("en-US", {
     weekday: "long",
@@ -428,26 +390,23 @@ export const inferenceEngineConfig = {
         </Card>
       </div>
 
-      {/* Related Posts Recommendations */}
-      <div className="mt-16 pt-12 border-t border-border/50">
-        <div className="flex items-center justify-between mb-8">
-          <h3 className="text-2xl font-bold tracking-tight text-foreground">
-            Recommended Tech Briefings
-          </h3>
-          <Link
-            href="/blog"
-            className="text-xs text-accent hover:underline flex items-center gap-1 font-medium"
-          >
-            <span>Explore all briefings</span>
-            <ArrowRight className="h-3 w-3" />
-          </Link>
-        </div>
+      {relatedPosts.length > 0 && (
+        <div className="mt-16 pt-12 border-t border-border/50">
+          <div className="flex items-center justify-between mb-8">
+            <h3 className="text-2xl font-bold tracking-tight text-foreground">
+              Recent Tech Briefings
+            </h3>
+            <Link
+              href="/blog"
+              className="text-xs text-accent hover:underline flex items-center gap-1 font-medium"
+            >
+              <span>Explore all briefings</span>
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {Object.values(STATIC_POSTS_CATALOG)
-            .filter((p) => p.slug !== post.slug)
-            .slice(0, 2)
-            .map((related) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {relatedPosts.map((related) => (
               <Link key={related.slug} href={`/blog/${related.slug}`} className="block group">
                 <Card
                   interactive
@@ -479,8 +438,9 @@ export const inferenceEngineConfig = {
                 </Card>
               </Link>
             ))}
+          </div>
         </div>
-      </div>
+      )}
     </article>
   );
 }

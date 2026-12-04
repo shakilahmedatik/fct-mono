@@ -12,6 +12,7 @@
     ".": "./src/index.ts",
     "./enums": "./src/enums.ts",
     "./constants": "./src/constants.ts",
+    "./entitlements": "./src/entitlements.ts",
     "./env": "./src/env/index.ts",
     "./validators": "./src/validators/index.ts",
     "./permissions": "./src/permissions.ts"

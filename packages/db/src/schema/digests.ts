@@ -92,3 +92,40 @@ export const audioBriefs = pgTable("audio_brief", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Per-recipient delivery outcome for a digest.
+ *
+ * A single global daily digest is delivered to many subscribers across
+ * Telegram and email, so delivery status cannot live on `audio_brief` alone.
+ * The unique index on `(digest_id, user_id, channel)` enforces idempotency per
+ * subscriber and channel.
+ */
+export const deliveryAttempts = pgTable(
+  "delivery_attempt",
+  {
+    id: text("id").primaryKey(),
+    digestId: text("digest_id")
+      .notNull()
+      .references(() => digests.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull(),
+    status: text("status").default("pending").notNull(),
+    messageId: text("message_id"),
+    errorMessage: text("error_message"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("delivery_attempt_digest_user_channel_idx").on(
+      table.digestId,
+      table.userId,
+      table.channel,
+    ),
+    index("delivery_attempt_user_id_idx").on(table.userId),
+    index("delivery_attempt_status_idx").on(table.status),
+  ],
+);

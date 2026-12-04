@@ -17,6 +17,8 @@ export const apiEnvSchema = z.object({
   // Domain the auth cookies are scoped to (apps/api/src/auth.ts).
   COOKIE_DOMAIN: z.string().optional(),
   TELEGRAM_BOT_USERNAME: z.string().optional(),
+  BILLING_ENABLED: z.enum(["true", "false"]).default("false"),
+  QUEUE_MODE: z.enum(["bullmq", "direct"]).default("bullmq"),
   PADDLE_API_KEY: z.string().optional(),
   PADDLE_WEBHOOK_SECRET: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),

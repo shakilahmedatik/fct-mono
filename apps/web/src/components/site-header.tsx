@@ -1,5 +1,6 @@
 "use client";
 
+import { isBillingEnabled } from "@repo/shared-types/entitlements";
 import {
   buttonVariants,
   cn,
@@ -86,10 +87,13 @@ function MobileNavDrawer({ navLinks }: { navLinks: NavLinkItem[] }) {
 export function SiteHeader() {
   const pathname = usePathname();
 
+  const billingEnabled = isBillingEnabled();
   const navLinks: NavLinkItem[] = [
     { href: "/#features", label: "Features", active: false },
-    { href: "/pricing", label: "Pricing", active: pathname === "/pricing" },
-    { href: "/blog", label: "Blog", active: pathname?.startsWith("/blog") ?? false },
+    ...(billingEnabled
+      ? [{ href: "/pricing", label: "Pricing", active: pathname === "/pricing" }]
+      : []),
+    { href: "/blog", label: "Briefings", active: pathname?.startsWith("/blog") ?? false },
     { href: "/contact", label: "Contact", active: pathname === "/contact" },
   ];
 

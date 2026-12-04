@@ -1,6 +1,7 @@
 "use client";
 
 import { authClient } from "@repo/api-client";
+import { isBillingEnabled } from "@repo/shared-types/entitlements";
 import {
   Badge,
   Button,
@@ -35,7 +36,8 @@ export function ConsoleSidebar() {
   const { profile, isLoading, error: profileError } = useProfile();
 
   // The plan badge is derived from the signed-in account, never hard-coded.
-  const planLabel = (profile?.plan ?? "FREE").toUpperCase();
+  const billingEnabled = isBillingEnabled();
+  const planLabel = billingEnabled ? (profile?.plan ?? "FREE").toUpperCase() : "EARLY ACCESS";
 
   // Close mobile drawer on route change
   React.useEffect(() => {
@@ -66,13 +68,17 @@ export function ConsoleSidebar() {
       icon: <Sliders className="h-4 w-4" />,
       active: pathname.startsWith("/preferences"),
     },
-    {
-      href: "/billing",
-      label: "Subscription",
-      icon: <CreditCard className="h-4 w-4" />,
-      active: pathname.startsWith("/billing"),
-      badge: <Badge variant="success">{planLabel}</Badge>,
-    },
+    ...(billingEnabled
+      ? [
+          {
+            href: "/billing",
+            label: "Subscription",
+            icon: <CreditCard className="h-4 w-4" />,
+            active: pathname.startsWith("/billing"),
+            badge: <Badge variant="success">{planLabel}</Badge>,
+          },
+        ]
+      : []),
     {
       href: "/security",
       label: "Security & Sessions",

@@ -13,6 +13,7 @@ interface Props {
 }
 
 const PROVIDER_ICONS: Record<AIProviderId, React.ReactNode> = {
+  deepseek: <Sparkles className="w-4 h-4 text-cyan-400" />,
   local: <Cpu className="w-4 h-4 text-emerald-400" />,
   openrouter: <Globe className="w-4 h-4 text-blue-400" />,
   openai: <Zap className="w-4 h-4 text-purple-400" />,
@@ -28,7 +29,7 @@ export function AiConfigPanel({ settings, providers, onRefresh }: Props) {
   const [savingId, setSavingId] = React.useState<string | null>(null);
   const [modelOverrides, setModelOverrides] = React.useState<Record<string, string>>({});
 
-  const activeProviderId = settings?.activeProvider || "openrouter";
+  const activeProviderId = settings?.activeProvider || "deepseek";
 
   const handleSetActive = async (providerId: AIProviderId) => {
     setSavingId(providerId);

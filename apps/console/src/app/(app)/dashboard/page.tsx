@@ -1,6 +1,7 @@
 "use client";
 
 import { createApiClient } from "@repo/api-client";
+import { isBillingEnabled } from "@repo/shared-types/entitlements";
 import * as React from "react";
 import { useProfile } from "../../../lib/use-profile";
 import { AudioDigestPlayer } from "./components/audio-digest-player";
@@ -11,11 +12,12 @@ import { IntelligenceFeed } from "./components/intelligence-feed";
 import type { DigestDetail, DigestItem } from "./components/types";
 
 const SPEED_OPTIONS = [1.0, 1.25, 1.5, 2.0];
+const SAVED_STORIES_STORAGE_KEY = "fc-saved-story-ids";
 
 export default function DashboardPage() {
   const [digest, setDigest] = React.useState<DigestDetail | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
-  const [isRegenerating, setIsRegenerating] = React.useState(false);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
   // Audio Player State
@@ -27,7 +29,19 @@ export default function DashboardPage() {
   // Feed & Filter State
   const [searchQuery, setSearchQuery] = React.useState("");
   const [activeTab, setActiveTab] = React.useState("all");
-  const [savedIds, setSavedIds] = React.useState<Set<string>>(new Set());
+  const [savedIds, setSavedIds] = React.useState<Set<string>>(() => {
+    if (typeof window === "undefined") return new Set();
+    try {
+      const raw = window.localStorage.getItem(SAVED_STORIES_STORAGE_KEY);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? new Set(parsed.filter((id) => typeof id === "string"))
+        : new Set();
+    } catch {
+      return new Set();
+    }
+  });
   const [feedbackSent, setFeedbackSent] = React.useState<Record<string, "helpful" | "not_helpful">>(
     {},
   );
@@ -185,12 +199,19 @@ export default function DashboardPage() {
     }
   };
 
-  // Bookmark toggle
+  // Bookmark toggle (persisted locally across reloads)
   const toggleBookmark = (id: string) => {
     setSavedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(SAVED_STORIES_STORAGE_KEY, JSON.stringify(Array.from(next)));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
       return next;
     });
   };
@@ -210,23 +231,13 @@ export default function DashboardPage() {
     }
   };
 
-  // Regenerate action
-  const handleRegenerate = async () => {
-    setIsRegenerating(true);
+  // Refresh latest published edition
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
     try {
-      const client = createApiClient();
-      const res = await client.digests.trigger.$post();
-      if (!res.ok) {
-        setIsRegenerating(false);
-        return;
-      }
-      setTimeout(() => {
-        window.location.reload();
-      }, 1500);
-    } catch {
-      setTimeout(() => {
-        setIsRegenerating(false);
-      }, 1200);
+      await loadDigest();
+    } finally {
+      setIsRefreshing(false);
     }
   };
 
@@ -283,7 +294,9 @@ export default function DashboardPage() {
   ).length;
 
   const displayName = profile?.name?.split(/\s+/)[0] ?? null;
-  const planLabel = (profile?.plan ?? "FREE").toUpperCase();
+  const planLabel = isBillingEnabled()
+    ? `${(profile?.plan ?? "FREE").toUpperCase()} SUBSCRIBER`
+    : "EARLY ACCESS";
 
   return (
     <div className="space-y-8">
@@ -293,8 +306,8 @@ export default function DashboardPage() {
         currentDateFormatted={currentDateFormatted}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        onRegenerate={handleRegenerate}
-        isRegenerating={isRegenerating}
+        onRefresh={handleRefresh}
+        isRefreshing={isRefreshing}
       />
 
       {loadError && !isLoading ? (

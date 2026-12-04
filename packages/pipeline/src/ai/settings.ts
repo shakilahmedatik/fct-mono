@@ -4,10 +4,20 @@
 // =============================================================================
 
 import OpenAI from "openai";
+import { loadPersistedSetting, persistSetting } from "../settings-store";
 import type { AIProviderConfig } from "./index";
 import { assertSafeHttpUrlAsync } from "./url-guard";
 
-export type AIProviderId = "local" | "openrouter" | "openai" | "anthropic" | "gemini";
+export const AI_PROVIDER_IDS = [
+  "deepseek",
+  "local",
+  "openrouter",
+  "openai",
+  "anthropic",
+  "gemini",
+] as const;
+
+export type AIProviderId = (typeof AI_PROVIDER_IDS)[number];
 
 export interface AISettings {
   activeProvider: AIProviderId;
@@ -46,12 +56,17 @@ const isSet = (v?: string | null): boolean =>
  * environment configuration, and a process that saved something sees its own
  * overrides on top of it.
  */
-let memorySettingsCache: AISettings | null = null;
+const AI_SETTINGS_KEY = "ai_settings";
 
 export function getDefaultAISettings(): AISettings {
-  let activeProvider: AIProviderId = "openrouter";
+  const envProvider = (process.env.AI_PROVIDER || "").toLowerCase().trim() as AIProviderId;
+  let activeProvider: AIProviderId = "deepseek";
 
-  if (isSet(process.env.LLM_BASE_URL)) {
+  if (AI_PROVIDER_IDS.includes(envProvider)) {
+    activeProvider = envProvider;
+  } else if (isSet(process.env.DEEPSEEK_API_KEY)) {
+    activeProvider = "deepseek";
+  } else if (isSet(process.env.LLM_BASE_URL)) {
     activeProvider = "local";
   } else if (isSet(process.env.OPENROUTER_API_KEY)) {
     activeProvider = "openrouter";
@@ -70,31 +85,32 @@ export function getDefaultAISettings(): AISettings {
 }
 
 /**
- * Returns the effective settings for this process.
- *
- * Process local: see the note on `memorySettingsCache`. Synchronous because it
- * performs no I/O.
+ * Returns the effective AI settings, preferring the shared `system_setting`
+ * row in Postgres and falling back to environment defaults.
  */
-export function getAISettings(): AISettings {
-  if (memorySettingsCache) {
-    return memorySettingsCache;
+export async function getAISettings(): Promise<AISettings> {
+  const persisted = await loadPersistedSetting<Partial<AISettings>>(AI_SETTINGS_KEY);
+  const defaults = getDefaultAISettings();
+  if (!persisted?.activeProvider || !AI_PROVIDER_IDS.includes(persisted.activeProvider)) {
+    return defaults;
   }
-  return getDefaultAISettings();
+  return {
+    activeProvider: persisted.activeProvider,
+    model: persisted.model,
+  };
 }
 
 /**
- * Stores settings for this process only.
- *
- * Process local: see the note on `memorySettingsCache`. Synchronous because it
- * performs no I/O.
+ * Persists AI settings to `system_setting` so both `apps/api` and `apps/worker`
+ * stay synchronized across restarts.
  */
-export function saveAISettings(updates: Partial<AISettings>): AISettings {
-  const current = getAISettings();
+export async function saveAISettings(updates: Partial<AISettings>): Promise<AISettings> {
+  const current = await getAISettings();
   const next: AISettings = {
     ...current,
     ...updates,
   };
-  memorySettingsCache = next;
+  await persistSetting(AI_SETTINGS_KEY, next);
   return next;
 }
 
@@ -104,6 +120,8 @@ export function saveAISettings(updates: Partial<AISettings>): AISettings {
  */
 export function resolveApiKey(providerId: AIProviderId): string {
   switch (providerId) {
+    case "deepseek":
+      return process.env.DEEPSEEK_API_KEY || "";
     case "local":
       return process.env.LLM_API_KEY || "local";
     case "openrouter":
@@ -120,6 +138,10 @@ export function resolveApiKey(providerId: AIProviderId): string {
 }
 
 export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] {
+  // 0. DeepSeek Direct (primary low-cost production provider)
+  const hasDeepSeek = isSet(process.env.DEEPSEEK_API_KEY);
+  const deepSeekMissing = hasDeepSeek ? [] : ["DEEPSEEK_API_KEY"];
+
   // 1. Local LLM (LM Studio / Ollama / local OpenAI-compatible)
   const hasLocal = isSet(process.env.LLM_BASE_URL);
   const localMissing = hasLocal ? [] : ["LLM_BASE_URL"];
@@ -144,6 +166,21 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
   const active = settings.activeProvider;
 
   return [
+    {
+      id: "deepseek",
+      name: "DeepSeek Direct",
+      description:
+        "Cost-efficient DeepSeek API (deepseek-flash, non-thinking mode) with 50% off-peak UTC discount.",
+      isConfigured: hasDeepSeek,
+      isAvailable: hasDeepSeek,
+      isActive: active === "deepseek",
+      activeModel:
+        settings.activeProvider === "deepseek" && settings.model
+          ? settings.model
+          : process.env.DEEPSEEK_MODEL || "deepseek-flash",
+      baseURL: "https://api.deepseek.com",
+      missingRequirements: deepSeekMissing,
+    },
     {
       id: "local",
       name: "Local LLM (LM Studio / Ollama)",
@@ -232,7 +269,7 @@ export function getAIProviderStatuses(settings: AISettings): AIProviderStatus[] 
  * tampered environment cannot point the server at an internal address.
  */
 export async function getAIConfigForProvider(providerId: AIProviderId): Promise<AIProviderConfig> {
-  const settings = getAISettings();
+  const settings = await getAISettings();
   const statuses = getAIProviderStatuses(settings);
   const status = statuses.find((s) => s.id === providerId);
 
@@ -270,7 +307,7 @@ export async function getAIConfigForProvider(providerId: AIProviderId): Promise<
  * configured provider when the active one is not configured).
  */
 export async function getActiveAIConfig(): Promise<AIProviderConfig> {
-  const settings = getAISettings();
+  const settings = await getAISettings();
   const statuses = getAIProviderStatuses(settings);
 
   const activeStatus = statuses.find((s) => s.id === settings.activeProvider);
@@ -322,7 +359,13 @@ export async function testAIConnection(
       configuredUrlEnvVar: "LLM_BASE_URL",
     });
 
-    if (providerId === "local") {
+    if (providerId === "deepseek") {
+      client = new OpenAI({
+        baseURL: status.baseURL,
+        apiKey: resolveApiKey("deepseek"),
+        timeout: 10000,
+      });
+    } else if (providerId === "local") {
       client = new OpenAI({
         baseURL: status.baseURL,
         apiKey: process.env.LLM_API_KEY || "local",

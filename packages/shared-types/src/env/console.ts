@@ -9,6 +9,7 @@ export const consoleEnvSchema = z.object({
   /** The API as reachable from this Next.js server (rewrite destination). */
   API_INTERNAL_URL: z.string().url().default("http://127.0.0.1:4000"),
   NEXT_PUBLIC_WEB_URL: z.string().url().default("http://localhost:3000"),
+  NEXT_PUBLIC_BILLING_ENABLED: z.enum(["true", "false"]).default("false"),
   NEXT_PUBLIC_DEV_PRO_USER_EMAIL: z.string().optional(),
   NEXT_PUBLIC_DEV_FREE_USER_EMAIL: z.string().optional(),
   NEXT_PUBLIC_DEV_USER_PASSWORD: z.string().optional(),

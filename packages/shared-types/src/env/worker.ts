@@ -19,11 +19,15 @@ export const workerEnvSchema = z.object({
   GITHUB_TOKEN: z.string().optional(),
   DEEPGRAM_API_KEY: z.string().optional(),
   // LLM providers (see packages/pipeline/src/ai/settings.ts).
+  DEEPSEEK_API_KEY: z.string().optional(),
+  DEEPSEEK_MODEL: z.string().optional(),
   LLM_BASE_URL: z.string().url().optional(),
   LLM_API_KEY: z.string().optional(),
   OPENROUTER_API_KEY: z.string().optional(),
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
+  BILLING_ENABLED: z.enum(["true", "false"]).default("false"),
+  DAILY_PIPELINE_CRON: z.string().optional(),
   // S3 compatible object storage.
   S3_ENDPOINT: z.string().optional(),
   S3_ACCESS_KEY_ID: z.string().optional(),

@@ -7,14 +7,23 @@ import {
   normalizeSignals,
   type PipelineOptions,
   type PipelineReport,
-  processUserCohorts,
   rankAndSelectStories,
 } from "@repo/pipeline";
-import { enqueueAudioJob } from "@repo/pipeline/stages";
+import {
+  enqueueAudioJob,
+  enqueueDeliveryJob,
+  mapWithConcurrency,
+  resolveDeliveryRoute,
+} from "@repo/pipeline/stages";
+import { hasProEntitlement } from "@repo/shared-types/entitlements";
 import { and, eq, gte, lt } from "drizzle-orm";
+import { synthesizeAudioWithFailover } from "../audio/synthesizer";
+import { deliverDigestToUser } from "../delivery/dispatch";
 import { workerLogger } from "../lib/logger";
 
-/** Digests are unique per user and per day; the master digest per day. */
+const DIRECT_DELIVERY_CONCURRENCY = 5;
+
+/** Digests are unique per day for the global master edition. */
 function startOfUtcDay(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
@@ -23,10 +32,11 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
   const startedAt = Date.now();
   const errors: string[] = [];
   const now = options?.targetDate || new Date();
+  const mode = options?.mode ?? "queue";
 
   workerLogger.info(
-    { trigger: options?.triggerSource || "manual", now: now.toISOString() },
-    "🚀 Commencing 4-Tier Autonomous Intelligence Pipeline...",
+    { trigger: options?.triggerSource || "manual", mode, now: now.toISOString() },
+    "🚀 Commencing Global Daily Intelligence Pipeline...",
   );
 
   // -------------------------------------------------------------------------
@@ -34,8 +44,6 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
   // -------------------------------------------------------------------------
   const ingestion = await ingestFromSources();
   const rawSignals = ingestion.signals;
-  // A source that fell back to curated seed content is not real news — the
-  // digests built from it are marked as degraded.
   const degraded = ingestion.sourceResults.some((result) => result.degraded);
 
   workerLogger.info({ count: rawSignals.length, degraded }, "Tier 1 complete: signals ingested.");
@@ -58,7 +66,7 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
   }
 
   // -------------------------------------------------------------------------
-  // Tier 2: Normalization & Vector Clustering & Story Entity Linking
+  // Tier 2: Normalization (0 LLM calls) & Vector Clustering
   // -------------------------------------------------------------------------
   const normalizedSignals = await normalizeSignals(rawSignals, now);
   workerLogger.info({ count: normalizedSignals.length }, "Signals normalized and scored.");
@@ -87,14 +95,16 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
   }
 
   // -------------------------------------------------------------------------
-  // Tier 3: Ranking, Synthesis & Master Digest Generation
+  // Tier 3: 2-Stage Editorial Selection, Script & Master Digest Persistence
   // -------------------------------------------------------------------------
   const masterLimit = options?.limit || 6;
-  const masterStories = await rankAndSelectStories(clusteredStories, masterLimit);
+  const whyItMattersCache = new Map<string, string>();
+  const masterStories = await rankAndSelectStories(clusteredStories, masterLimit, {
+    whyItMattersCache,
+  });
   const formattedDateStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-  // Idempotency: there is exactly one master digest per day. A retry of this
-  // job must not create a second one.
+  // Idempotency: exactly one global master edition per UTC day.
   const dayStart = startOfUtcDay(now);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
   const existingMasterDigest = await db.query.digests.findFirst({
@@ -108,15 +118,13 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
 
   const masterDigestId = existingMasterDigest?.id ?? crypto.randomUUID();
   let digestItemsCreated = existingMasterDigest?.items.length ?? 0;
-  let masterDigestAlreadyExisted = false;
+  let masterAudioScript = existingMasterDigest?.audioBrief?.script ?? "";
+  let masterDigestAlreadyExisted = Boolean(existingMasterDigest);
 
   if (!existingMasterDigest) {
-    // 3a. The (fallible) script generation happens BEFORE the database writes,
-    //     so a failing LLM call cannot leave an orphaned digest behind.
-    const { script: masterAudioScript, durationSec: masterAudioDuration } =
-      await generateDailyAudioScript(masterStories, now);
+    const generatedScript = await generateDailyAudioScript(masterStories, now);
+    masterAudioScript = generatedScript.script;
 
-    // 3b. Digest, items and audio brief in a single transaction.
     await db.transaction(async (tx) => {
       const inserted = await tx
         .insert(schema.digests)
@@ -125,7 +133,7 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
           userId: null,
           digestType: "daily_audio",
           status: "generated",
-          title: `Master Tech Briefing — ${formattedDateStr}`,
+          title: `Daily Tech Briefing — ${formattedDateStr}`,
           digestDate: now,
           generatedAt: new Date(),
           isMaster: true,
@@ -165,12 +173,11 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
       await tx.insert(schema.audioBriefs).values({
         id: crypto.randomUUID(),
         digestId: masterDigestId,
-        // The brief becomes "ready" when the audio job stored the audio.
         status: "pending",
-        script: masterAudioScript,
+        script: generatedScript.script,
         audioUrl: null,
-        durationSec: masterAudioDuration,
-        provider: "elevenlabs",
+        durationSec: generatedScript.durationSec,
+        provider: "deepgram",
         deliveryChannel: null,
         deliveryStatus: "pending",
       });
@@ -189,14 +196,39 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
     );
   }
 
-  // 3c. Enqueue the audio job for the master digest. The job id is
-  //     deterministic, so a retry does not enqueue the job twice.
+  // -------------------------------------------------------------------------
+  // Tier 3b: Audio Synthesis (1 shared MP3 per day) & Daily Blog Post
+  // -------------------------------------------------------------------------
   let audioJobsEnqueued = 0;
-  if (await enqueueAudioJob({ digestId: masterDigestId })) {
+  let audioDegraded = degraded;
+
+  if (mode === "direct") {
+    const existingReady = existingMasterDigest?.audioBrief?.status === "ready";
+    if (!existingReady && masterAudioScript.trim().length > 0) {
+      try {
+        await synthesizeAudioWithFailover(masterAudioScript, masterDigestId);
+        audioJobsEnqueued = 1;
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        audioDegraded = true;
+        await db
+          .update(schema.audioBriefs)
+          .set({ status: "failed", errorMessage: message, updatedAt: new Date() })
+          .where(eq(schema.audioBriefs.digestId, masterDigestId));
+        await db
+          .update(schema.digests)
+          .set({ degraded: true, updatedAt: new Date() })
+          .where(eq(schema.digests.id, masterDigestId));
+        workerLogger.error(
+          { masterDigestId, err: message },
+          "Audio synthesis failed in direct mode — proceeding with text delivery",
+        );
+      }
+    }
+  } else if (await enqueueAudioJob({ digestId: masterDigestId })) {
     audioJobsEnqueued += 1;
   }
 
-  // 3d. Generate and Persist Daily Public Blog Post
   let blogPostSlug: string | undefined;
   try {
     blogPostSlug = await generateAndPersistBlogPost(masterStories, now);
@@ -207,39 +239,87 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
   }
 
   // -------------------------------------------------------------------------
-  // Tier 4: User Cohorts & Personalized Pro Delivery
+  // Tier 4: Subscriber Delivery Fan-Out (Single Global Edition)
   // -------------------------------------------------------------------------
   let cohortsProcessed = 0;
   let deliveryJobsEnqueued = 0;
 
   try {
-    const cohortResult = await processUserCohorts(clusteredStories, now, { degraded });
-    cohortsProcessed = cohortResult.digestsCreated + cohortResult.digestsReused;
-    audioJobsEnqueued += cohortResult.audioJobsEnqueued;
-    deliveryJobsEnqueued += cohortResult.deliveryJobsEnqueued;
+    const allUsers = await db.query.users.findMany({
+      where: eq(schema.users.banned, false),
+      with: { preference: true },
+    });
+
+    const eligibleUsers = allUsers.filter((u) => hasProEntitlement(u));
+    const targeted: Array<{ userId: string; channel: "telegram" | "email" }> = [];
+
+    for (const user of eligibleUsers) {
+      const route = resolveDeliveryRoute({
+        preferredChannel: user.preferredDeliveryChannel,
+        channelEnabled: user.preference?.channelEnabled !== false,
+        hasTelegramChatId: Boolean(user.telegramChatId),
+        hasEmail: Boolean(user.email),
+      });
+      if (!route) continue;
+      targeted.push({ userId: user.id, channel: route.channel });
+    }
+
+    cohortsProcessed = eligibleUsers.length;
+
+    if (mode === "direct") {
+      await mapWithConcurrency(targeted, DIRECT_DELIVERY_CONCURRENCY, async (target) => {
+        try {
+          const outcome = await deliverDigestToUser({
+            digestId: masterDigestId,
+            userId: target.userId,
+            channel: target.channel,
+            isFinalAttempt: true,
+            skipAudioWait: true,
+          });
+          if (outcome.delivered) {
+            deliveryJobsEnqueued += 1;
+          }
+        } catch (err: unknown) {
+          const msg = `delivery ${target.userId} (${target.channel}): ${
+            err instanceof Error ? err.message : String(err)
+          }`;
+          errors.push(msg);
+          workerLogger.error(
+            { userId: target.userId, err: msg },
+            "Direct subscriber delivery failed",
+          );
+        }
+      });
+    } else {
+      for (const target of targeted) {
+        if (
+          await enqueueDeliveryJob({
+            digestId: masterDigestId,
+            userId: target.userId,
+            channel: target.channel,
+          })
+        ) {
+          deliveryJobsEnqueued += 1;
+        }
+      }
+    }
 
     workerLogger.info(
       {
-        eligibleUsers: cohortResult.usersEligible,
-        digestsCreated: cohortResult.digestsCreated,
-        digestsReused: cohortResult.digestsReused,
-        audioJobsEnqueued: cohortResult.audioJobsEnqueued,
-        deliveryJobsEnqueued: cohortResult.deliveryJobsEnqueued,
-        deliveriesSkipped: cohortResult.deliveriesSkipped,
+        mode,
+        eligibleUsers: eligibleUsers.length,
+        targetedDeliveries: targeted.length,
+        deliveryJobsEnqueued,
       },
-      "Tier 4 complete: personalised digests handed over to the delivery chain.",
+      "Tier 4 complete: global daily edition dispatched to subscribers.",
     );
   } catch (err: unknown) {
-    const msg = `Cohort processing error: ${err instanceof Error ? err.message : String(err)}`;
+    const msg = `Subscriber delivery fan-out error: ${err instanceof Error ? err.message : String(err)}`;
     workerLogger.error(msg);
     errors.push(msg);
   }
 
   const durationMs = Date.now() - startedAt;
-
-  // A run that collected errors is not a successful run. Reporting `success:
-  // true` while `errors` is non-empty made monitoring read green during a day
-  // where the blog post failed to publish or cohorts were silently skipped.
   const success = errors.length === 0;
 
   workerLogger.info(
@@ -248,17 +328,17 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
       blogPostSlug,
       itemsIngested: rawSignals.length,
       clusters: clusteredStories.length,
-      cohorts: cohortsProcessed,
+      subscribersEligible: cohortsProcessed,
       audioJobsEnqueued,
       deliveryJobsEnqueued,
-      degraded,
+      degraded: audioDegraded,
       success,
       errors,
       durationMs,
     },
     success
-      ? "🎉 Autonomous Intelligence Pipeline completed successfully!"
-      : "⚠️  Autonomous Intelligence Pipeline completed WITH ERRORS",
+      ? "🎉 Global Daily Intelligence Pipeline completed successfully!"
+      : "⚠️ Global Daily Intelligence Pipeline completed WITH ERRORS",
   );
 
   return {
@@ -272,7 +352,7 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
     cohortsProcessed,
     audioJobsEnqueued,
     deliveryJobsEnqueued,
-    degraded,
+    degraded: audioDegraded,
     errors,
     durationMs,
   };
