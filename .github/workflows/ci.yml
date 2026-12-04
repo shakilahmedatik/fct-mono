@@ -85,7 +85,7 @@ jobs:
         # means the schema and the migrations disagree.
         run: |
           set -euo pipefail
-          bunx drizzle-kit generate --config packages/db/drizzle.config.ts
+          bun run --cwd packages/db generate
 
           # Compare CONTENT, not file mode: drizzle-kit rewrites the migration
           # files it touches and can flip their permission bits, which would
