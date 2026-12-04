@@ -42,15 +42,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import React from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import {
-  AudioDigestPreview,
-  type LatestBriefingData,
-} from "../../apps/web/src/components/audio-digest-preview";
-import { SiteFooter } from "../../apps/web/src/components/site-footer";
-import { SiteHeader } from "../../apps/web/src/components/site-header";
-import { appUrl } from "../../apps/web/src/lib/config";
+import type { LatestBriefingData } from "../../apps/web/src/components/audio-digest-preview";
 import { ThemeProvider } from "../../packages/ui/src";
+import "./harness/nav-mock";
 import { inspectHtml } from "./harness/test-utils";
+
+const { AudioDigestPreview } = await import("../../apps/web/src/components/audio-digest-preview");
+const { SiteFooter } = await import("../../apps/web/src/components/site-footer");
+const { SiteHeader } = await import("../../apps/web/src/components/site-header");
+const { appUrl } = await import("../../apps/web/src/lib/config");
 
 // Dynamic imports for Next.js app pages
 const getHomePage = async () => (await import("../../apps/web/src/app/page")).default;
