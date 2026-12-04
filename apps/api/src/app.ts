@@ -69,14 +69,14 @@ async function checkDependencies(): Promise<{ postgres: boolean; redis: boolean 
     ),
     probe(
       import("./lib/redis")
-        .then(({ redis: client }) =>
-          client.status === "ready"
-            ? client
-                .ping()
-                .then(() => true)
-                .catch(() => false)
-            : false,
-        )
+        .then(async ({ redis: client }) => {
+          if (client.status === "wait") {
+            await client.connect();
+          }
+          if (client.status !== "ready") return false;
+          await client.ping();
+          return true;
+        })
         .catch(() => false),
       false,
     ),
