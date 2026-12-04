@@ -30,62 +30,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { renderToStaticMarkup } from "../../packages/ui/node_modules/react-dom/server";
 import { type EmulatedTab, setupDOM, teardownDOM } from "./harness/mock-dom";
-import { APPS_PATH, el, inspectHtml, React } from "./harness/test-utils";
-
-// ============================================================================
-// Navigation & API Mocks
-// ============================================================================
-
-let currentPathname: string | null = "/dashboard";
-let _pushedRoute: string | null = null;
-
-let actualNav: Record<string, unknown> = {};
-try {
-  const resolvedNextNav = require.resolve("next/navigation", {
-    paths: [path.join(APPS_PATH, "console/src/components")],
-  });
-  actualNav = require(resolvedNextNav);
-} catch (_e) {}
-
-const navMock = {
-  ...actualNav,
-  usePathname: () => currentPathname,
-  useRouter: () => ({
-    push: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    replace: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    prefetch: () => {},
-  }),
-};
-
-mock.module("next/navigation", () => navMock);
-try {
-  const resolvedNextNav = require.resolve("next/navigation", {
-    paths: [path.join(APPS_PATH, "console/src/components")],
-  });
-  mock.module(resolvedNextNav, () => navMock);
-  const internalNav = require.resolve("./dist/client/components/navigation", {
-    paths: [path.dirname(resolvedNextNav)],
-  });
-  mock.module(internalNav, () => navMock);
-} catch (_e) {}
-
-mock.module("next/link", () => ({
-  default: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href, ...props }, children),
-}));
+import { navState } from "./harness/nav-mock";
+import { APPS_PATH, el, inspectHtml } from "./harness/test-utils";
 
 mock.module("@repo/api-client", () => ({
   authClient: {
@@ -127,8 +73,8 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
   beforeEach(() => {
     _dom = setupDOM();
-    currentPathname = "/dashboard";
-    _pushedRoute = null;
+    navState.pathname = "/dashboard";
+    navState.pushedRoute = null;
   });
 
   afterEach(() => {
@@ -187,7 +133,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
       // The shell renders its children unconditionally, so any route inside the
       // group always gets the navigation chrome.
-      currentPathname = "/login/callback";
+      navState.pathname = "/login/callback";
       const inspector = inspectHtml(
         el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, "Subroute"))),
       );
@@ -198,7 +144,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
       const authRoutes = ["/dashboard", "/preferences", "/security", "/"];
 
       for (const route of authRoutes) {
-        currentPathname = route;
+        navState.pathname = route;
         const inspector = inspectHtml(
           el(
             ThemeProvider,
@@ -230,26 +176,26 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
     test("1.4 Active route highlighting accurately designates current page via aria-current and accent styling", () => {
       // 1. /dashboard active
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       let inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/preferences"/)).toBeFalse();
 
       // 2. /preferences active
-      currentPathname = "/preferences";
+      navState.pathname = "/preferences";
       inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/preferences"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeFalse();
 
       // 3. /security active
-      currentPathname = "/security";
+      navState.pathname = "/security";
       inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/security"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeFalse();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/preferences"/)).toBeFalse();
 
       // 4. / root path active (treats Today's Digest as active)
-      currentPathname = "/";
+      navState.pathname = "/";
       inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeTrue();
     });
@@ -267,7 +213,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
       // Rendering at a login-ish pathname inside the group still yields chrome,
       // proving the shell is not silently hiding anything.
-      currentPathname = "/login";
+      navState.pathname = "/login";
       const inspector = inspectHtml(
         el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, "Login"))),
       );
@@ -280,7 +226,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
   // =========================================================================
   describe("Area 2: Responsive Mobile Drawer & State Verification", () => {
     test("2.1 Mobile top header renders brand logo, cycle ThemeToggle, and accessible hamburger toggle button", () => {
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       const inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
 
       // Mobile top header has md:hidden
@@ -425,7 +371,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
 
       // The shell no longer branches on pathname, so it renders the same
       // chrome in every environment — including a pure server render.
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       const html = renderToStaticMarkup(
         el(ThemeProvider, null, el(ConsoleShell, null, el("div", null, "Pure SSR Dashboard"))),
       );
@@ -545,7 +491,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
     });
 
     test("4.3 Semantic ARIA roles and labels are strictly applied across Console shell and login", () => {
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       const inspector = inspectHtml(el(ThemeProvider, null, el(ConsoleSidebar)));
 
       // Sidebar has landmark aria-label
@@ -582,7 +528,7 @@ describe("Challenger M4: Subscriber Console Shell, Navigation & Route Isolation 
     test("5.1 Pathname null resilience: ConsoleSidebar behavior when usePathname returns null", () => {
       // In Next.js, usePathname can return null in fallback/static states.
       // Let's test how ConsoleSidebar handles null pathname.
-      currentPathname = null;
+      navState.pathname = null;
 
       // Notice: In console-sidebar.tsx lines 60 & 66:
       // pathname.startsWith("/preferences") -> if pathname is null, this throws!

@@ -24,43 +24,8 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { type EmulatedTab, setupDOM, teardownDOM } from "./harness/mock-dom";
-import { APPS_PATH, el, inspectHtml, PROJECT_ROOT, React } from "./harness/test-utils";
-
-// ============================================================================
-// Navigation & API Mocks
-// ============================================================================
-
-let currentPathname: string | null = "/dashboard";
-let _pushedRoute: string | null = null;
-
-const navMock = {
-  usePathname: () => currentPathname,
-  useRouter: () => ({
-    push: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    replace: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    prefetch: () => {},
-  }),
-};
-
-mock.module("next/navigation", () => navMock);
-
-mock.module("next/link", () => ({
-  default: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href, ...props }, children),
-}));
+import { navState } from "./harness/nav-mock";
+import { APPS_PATH, el, inspectHtml, PROJECT_ROOT } from "./harness/test-utils";
 
 mock.module("@repo/api-client", () => ({
   authClient: {
@@ -320,8 +285,8 @@ describe("Challenger M5-2: Milestone 5 Admin App Revamp Empirical Challenge Suit
 
   beforeEach(() => {
     _dom = setupDOM();
-    currentPathname = "/dashboard";
-    _pushedRoute = null;
+    navState.pathname = "/dashboard";
+    navState.pushedRoute = null;
   });
 
   afterEach(() => {

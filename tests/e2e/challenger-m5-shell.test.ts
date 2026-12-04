@@ -33,67 +33,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { renderToStaticMarkup } from "../../packages/ui/node_modules/react-dom/server";
 import { type EmulatedTab, setupDOM, teardownDOM } from "./harness/mock-dom";
+import { navState } from "./harness/nav-mock";
 import { APPS_PATH, el, inspectHtml, React } from "./harness/test-utils";
-
-// ============================================================================
-// Navigation & API Mocks
-// ============================================================================
-
-let currentPathname: string | null = "/dashboard";
-let _pushedRoute: string | null = null;
-let redirectedRoute: string | null = null;
-
-let actualNav: Record<string, unknown> = {};
-try {
-  const resolvedNextNav = require.resolve("next/navigation", {
-    paths: [path.join(APPS_PATH, "admin/src/components")],
-  });
-  actualNav = require(resolvedNextNav);
-} catch (_e) {}
-
-const navMock = {
-  ...actualNav,
-  usePathname: () => currentPathname,
-  useRouter: () => ({
-    push: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    replace: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    prefetch: () => {},
-  }),
-  redirect: (url: string) => {
-    redirectedRoute = url;
-    throw new Error(`NEXT_REDIRECT:${url}`);
-  },
-};
-
-mock.module("next/navigation", () => navMock);
-try {
-  const resolvedNextNav = require.resolve("next/navigation", {
-    paths: [path.join(APPS_PATH, "admin/src/components")],
-  });
-  mock.module(resolvedNextNav, () => navMock);
-  const internalNav = require.resolve("./dist/client/components/navigation", {
-    paths: [path.dirname(resolvedNextNav)],
-  });
-  mock.module(internalNav, () => navMock);
-} catch (_e) {}
-
-mock.module("next/link", () => ({
-  default: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href, ...props }, children),
-}));
 
 // API client mock
 let apiShouldFail = false;
@@ -152,9 +93,9 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
 
   beforeEach(() => {
     _dom = setupDOM();
-    currentPathname = "/dashboard";
-    _pushedRoute = null;
-    redirectedRoute = null;
+    navState.pathname = "/dashboard";
+    navState.pushedRoute = null;
+    navState.redirectedRoute = null;
     apiShouldFail = false;
   });
 
@@ -292,7 +233,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
   describe("Area 2: Shell Navigation & Active Route Highlighting", () => {
     test("2.1 Active route resolution matrix: highlights current page and sets aria-current=page", () => {
       // 1. /dashboard active
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       let inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/users"/)).toBeFalse();
@@ -300,53 +241,53 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/playground"/)).toBeFalse();
 
       // 2. / root redirect path treated as dashboard overview active
-      currentPathname = "/";
+      navState.pathname = "/";
       inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeTrue();
 
       // 3. /users active
-      currentPathname = "/users";
+      navState.pathname = "/users";
       inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/users"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeFalse();
 
       // 4. /users subpath (/users/usr_01/permissions) matches via startsWith
-      currentPathname = "/users/usr_01/permissions";
+      navState.pathname = "/users/usr_01/permissions";
       inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/users"/)).toBeTrue();
 
       // 5. /digests active
-      currentPathname = "/digests";
+      navState.pathname = "/digests";
       inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/digests"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeFalse();
 
       // 6. /digests subpath (/digests/curate/batch-99) matches via startsWith
-      currentPathname = "/digests/curate/batch-99";
+      navState.pathname = "/digests/curate/batch-99";
       inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/digests"/)).toBeTrue();
 
       // 7. /playground active
-      currentPathname = "/playground";
+      navState.pathname = "/playground";
       inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/playground"/)).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/dashboard"/)).toBeFalse();
 
       // 8. /playground query parameter (/playground?model=gemini-2.5-pro) matches via startsWith
-      currentPathname = "/playground?model=gemini-2.5-pro";
+      navState.pathname = "/playground?model=gemini-2.5-pro";
       inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/playground"/)).toBeTrue();
     });
 
     test("2.2 Non-matching route handling: unknown paths highlight zero nav items", () => {
-      currentPathname = "/unknown-admin-section";
+      navState.pathname = "/unknown-admin-section";
       const inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
 
       expect(inspector.contains('aria-current="page"')).toBeFalse();
     });
 
     test("2.3 Desktop sidebar layout permanence: renders persistent sidebar with brand logo and all 4 links", () => {
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       const inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
 
       // Desktop sidebar classes
@@ -373,7 +314,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
     });
 
     test("2.4 Footer telemetry: displays API node status, Bun 1.3 badge, segmented theme toggle, and cross-app links", () => {
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       const inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
 
       // API Node online indicator
@@ -400,7 +341,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
         RootAdminPage();
       }).toThrow(/NEXT_REDIRECT:\/dashboard/);
 
-      expect(redirectedRoute).toBe("/dashboard");
+      expect(navState.redirectedRoute).toBe("/dashboard");
     });
   });
 
@@ -409,7 +350,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
   // =========================================================================
   describe("Area 3: Responsive Mobile Drawer & State Machine", () => {
     test("3.1 Mobile top header renders brand logo, cycle ThemeToggle, and accessible hamburger toggle button", () => {
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       const inspector = inspectHtml(el(ThemeProvider, null, el(AdminSidebar)));
 
       // Mobile header has md:hidden
@@ -846,7 +787,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
     });
 
     test("6.4 Pathname null empirical investigation: records behavior if usePathname() returns null", () => {
-      currentPathname = null;
+      navState.pathname = null;
 
       // In Next.js, pathname can theoretically be null in fallback/static prerendering.
       // In admin-sidebar.tsx line 50: pathname.startsWith("/users")
@@ -874,7 +815,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       ];
 
       for (const route of complexRoutes) {
-        currentPathname = route;
+        navState.pathname = route;
         const inspector = inspectHtml(
           el(ThemeProvider, null, el(AdminShell, null, el("div", null, `Content for ${route}`))),
         );

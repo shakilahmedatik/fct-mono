@@ -25,56 +25,12 @@
  *    - Semantic layout landmarks (header, main, footer)
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { type EmulatedTab, setupDOM, teardownDOM } from "./harness/mock-dom";
-import { APPS_PATH, el, inspectHtml, React } from "./harness/test-utils";
-
-// Mock Next.js navigation hooks and Link component
-let currentPathname: string | null = "/";
-
-let actualNav: Record<string, unknown> = {};
-try {
-  const resolvedNextNav = require.resolve("next/navigation", {
-    paths: [path.join(APPS_PATH, "web/src/components")],
-  });
-  actualNav = require(resolvedNextNav);
-} catch (_e) {}
-
-const navMock = {
-  ...actualNav,
-  usePathname: () => currentPathname,
-  useRouter: () => ({
-    push: () => {},
-    replace: () => {},
-    prefetch: () => {},
-  }),
-};
-
-mock.module("next/navigation", () => navMock);
-try {
-  const resolvedNextNav = require.resolve("next/navigation", {
-    paths: [path.join(APPS_PATH, "web/src/components")],
-  });
-  mock.module(resolvedNextNav, () => navMock);
-  const internalNav = require.resolve("./dist/client/components/navigation", {
-    paths: [path.dirname(resolvedNextNav)],
-  });
-  mock.module(internalNav, () => navMock);
-} catch (_e) {}
-
-mock.module("next/link", () => ({
-  default: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href, ...props }, children),
-}));
+import { navState } from "./harness/nav-mock";
+import { APPS_PATH, el, inspectHtml } from "./harness/test-utils";
 
 // Dynamically import component under test so mocks take effect
 const { SiteHeader } = await import("../../apps/web/src/components/site-header");
@@ -88,7 +44,7 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
 
   beforeEach(() => {
     _dom = setupDOM();
-    currentPathname = "/";
+    navState.pathname = "/";
   });
 
   afterEach(() => {
@@ -134,27 +90,27 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
 
     test("1.4 Active route highlighting correctly computes for current pathname", () => {
       // Test 1: Pricing route is hidden when billing is disabled
-      currentPathname = "/pricing";
+      navState.pathname = "/pricing";
       let inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
       expect(inspector.contains('href="/pricing"')).toBeFalse();
 
       // Test 2: Blog index active
-      currentPathname = "/blog";
+      navState.pathname = "/blog";
       inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/blog"/)).toBeTrue();
 
       // Test 3: Nested Blog post active (/blog/deep-dive)
-      currentPathname = "/blog/deep-dive";
+      navState.pathname = "/blog/deep-dive";
       inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/blog"/)).toBeTrue();
 
       // Test 4: Contact page active
-      currentPathname = "/contact";
+      navState.pathname = "/contact";
       inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/contact"/)).toBeTrue();
 
       // Test 5: Root path (pricing/blog/contact should NOT be aria-current="page")
-      currentPathname = "/";
+      navState.pathname = "/";
       inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/pricing"/)).toBeFalse();
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/contact"/)).toBeFalse();
@@ -468,18 +424,18 @@ describe("Challenger 2 (M3): Empirical Shell Navigation, Mobile Drawer & Footer 
 
     test("5.4 Pathname edge case resilience (null, empty, deep paths)", () => {
       // Test null pathname
-      currentPathname = null;
+      navState.pathname = null;
       let inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
       expect(inspector.contains('href="/blog"')).toBeTrue();
       expect(inspector.contains(/<a[^>]*aria-current="page"/)).toBeFalse();
 
       // Test deep blog post subpath
-      currentPathname = "/blog/2026-10-14-ai-digest-architecture";
+      navState.pathname = "/blog/2026-10-14-ai-digest-architecture";
       inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
       expect(inspector.contains(/<a[^>]*aria-current="page"[^>]*href="\/blog"/)).toBeTrue();
 
       // Test unrelated path
-      currentPathname = "/settings";
+      navState.pathname = "/settings";
       inspector = inspectHtml(el(ThemeProvider, null, el(SiteHeader)));
       expect(inspector.contains(/<a[^>]*aria-current="page"/)).toBeFalse();
     });

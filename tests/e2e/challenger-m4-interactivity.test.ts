@@ -43,58 +43,8 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { type EmulatedTab, setupDOM, teardownDOM } from "./harness/mock-dom";
-import { APPS_PATH, el, inspectHtml, React } from "./harness/test-utils";
-
-// ============================================================================
-// Navigation & API Mocks
-// ============================================================================
-
-let currentPathname: string | null = "/dashboard";
-let _pushedRoute: string | null = null;
-
-let actualNav: Record<string, unknown> = {};
-try {
-  const resolvedNextNav = require.resolve("next/navigation", {
-    paths: [path.join(APPS_PATH, "console/src/components")],
-  });
-  actualNav = require(resolvedNextNav);
-} catch (_e) {}
-
-const navMock = {
-  ...actualNav,
-  usePathname: () => currentPathname,
-  useRouter: () => ({
-    push: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    replace: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    prefetch: () => {},
-  }),
-};
-
-mock.module("next/navigation", () => navMock);
-try {
-  const resolvedNextNav = require.resolve("next/navigation", {
-    paths: [path.join(APPS_PATH, "console/src/components")],
-  });
-  mock.module(resolvedNextNav, () => navMock);
-} catch (_e) {}
-
-mock.module("next/link", () => ({
-  default: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href, ...props }, children),
-}));
+import { navState } from "./harness/nav-mock";
+import { APPS_PATH, el, inspectHtml } from "./harness/test-utils";
 
 mock.module("@repo/api-client", () => ({
   authClient: {
@@ -187,8 +137,8 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
   beforeEach(() => {
     _dom = setupDOM();
-    currentPathname = "/dashboard";
-    _pushedRoute = null;
+    navState.pathname = "/dashboard";
+    navState.pushedRoute = null;
   });
 
   afterEach(() => {
@@ -1162,7 +1112,7 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
 
     test("5.4 Full console subscriber flow renders end-to-end without errors", () => {
       // 1. Dashboard page
-      currentPathname = "/dashboard";
+      navState.pathname = "/dashboard";
       const dashInspector = inspectHtml(el(ThemeProvider, null, el(DashboardPage)));
       // The greeting is built from the signed-in profile; without a session it
       // falls back to the generic greeting.
@@ -1174,12 +1124,12 @@ describe("Challenger M4-2: Interactivity & State Empirical Challenge Suite", () 
       ).toBeTrue();
 
       // 2. Preferences page
-      currentPathname = "/preferences";
+      navState.pathname = "/preferences";
       const prefInspector = inspectHtml(el(ThemeProvider, null, el(PreferencesPage)));
       expect(prefInspector.contains("Subscriber Preferences")).toBeTrue();
 
       // 3. Billing page
-      currentPathname = "/billing";
+      navState.pathname = "/billing";
       const billInspector = inspectHtml(el(ThemeProvider, null, el(BillingPage)));
       expect(billInspector.contains("Paddle Managed")).toBeTrue();
       expect(billInspector.contains("price not reported by the API")).toBeTrue();

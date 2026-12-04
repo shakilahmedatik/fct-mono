@@ -44,49 +44,8 @@ import {
 } from "../../packages/ui/src";
 import { getContrastRatio } from "./harness/color-contrast";
 import { type EmulatedTab, setupDOM, teardownDOM } from "./harness/mock-dom";
-import {
-  APPS_PATH,
-  el,
-  inspectHtml,
-  PROJECT_ROOT,
-  React,
-  UI_STYLES_PATH,
-} from "./harness/test-utils";
-
-// Setup mocks for Next.js navigation & API client to ensure clean isolation
-let currentPathname: string | null = "/dashboard";
-let _pushedRoute: string | null = null;
-
-const navMock = {
-  usePathname: () => currentPathname,
-  useRouter: () => ({
-    push: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    replace: (href: string) => {
-      _pushedRoute = href;
-      currentPathname = href;
-    },
-    prefetch: () => {},
-  }),
-  redirect: (url: string) => {
-    throw new Error(`NEXT_REDIRECT:${url}`);
-  },
-};
-
-mock.module("next/navigation", () => navMock);
-mock.module("next/link", () => ({
-  default: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children?: React.ReactNode;
-    [key: string]: unknown;
-  }) => React.createElement("a", { href, ...props }, children),
-}));
+import { navState } from "./harness/nav-mock";
+import { APPS_PATH, el, inspectHtml, PROJECT_ROOT, UI_STYLES_PATH } from "./harness/test-utils";
 
 mock.module("@repo/api-client", () => ({
   authClient: {
@@ -113,8 +72,8 @@ describe("Milestone 6 Empirical Challenge: Monorepo Chaos & Integration", () => 
 
   beforeEach(() => {
     dom = setupDOM();
-    currentPathname = "/dashboard";
-    _pushedRoute = null;
+    navState.pathname = "/dashboard";
+    navState.pushedRoute = null;
   });
 
   afterEach(() => {
