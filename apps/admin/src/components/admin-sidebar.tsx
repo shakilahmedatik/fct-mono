@@ -12,7 +12,17 @@ import {
   SidebarNav,
   ThemeToggle,
 } from "@repo/ui";
-import { Activity, ExternalLink, FlaskConical, Menu, Radio, Shield, Users, X } from "lucide-react";
+import {
+  Activity,
+  ExternalLink,
+  FlaskConical,
+  Inbox,
+  Menu,
+  Radio,
+  Shield,
+  Users,
+  X,
+} from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import { appUrl, webUrl } from "../lib/config";
@@ -75,6 +85,13 @@ export function AdminSidebar() {
       icon: <FlaskConical className="h-4 w-4" />,
       active: pathname.startsWith("/playground"),
       permission: { playground: ["use"] },
+    },
+    {
+      href: "/leads",
+      label: "Leads & Inbox",
+      icon: <Inbox className="h-4 w-4" />,
+      active: pathname.startsWith("/leads"),
+      permission: { dashboard: ["read"] },
     },
   ];
 

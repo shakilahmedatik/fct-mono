@@ -185,7 +185,7 @@ function truncateText(text: string, maxLength: number): string {
  */
 export function hasBalancedTelegramTags(html: string): boolean {
   const stack: string[] = [];
-  const pattern = /<(\/?)(b|i|a)>/g;
+  const pattern = /<(\/?)(b|i|a)(?:\s[^>]*)?>/g;
   let match = pattern.exec(html);
 
   while (match !== null) {
@@ -202,9 +202,43 @@ export function hasBalancedTelegramTags(html: string): boolean {
   return stack.length === 0;
 }
 
+function resolvePublicLink(candidate: string | null | undefined, fallback: string): string {
+  if (candidate && isSafeHttpUrl(candidate)) return candidate;
+  return fallback;
+}
+
+function buildActionFooter(
+  payload: AudioBriefDeliveryPayload | TextBriefDeliveryPayload,
+  closingNote: string,
+): { html: string; plain: string; blogHref: string; dashboardHref: string } {
+  const webBase = (
+    process.env.WEB_URL ||
+    process.env.NEXT_PUBLIC_WEB_URL ||
+    "https://firstcup.tech"
+  ).replace(/\/+$/, "");
+  const appBase = (
+    process.env.APP_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://app.firstcup.tech"
+  ).replace(/\/+$/, "");
+
+  const blogHref = resolvePublicLink(payload.blogUrl, `${webBase}/blog`);
+  const dashboardHref = resolvePublicLink(payload.dashboardUrl, `${appBase}/dashboard`);
+
+  const html =
+    `\n\n📖 <a href="${escapeTelegramHtml(blogHref)}">Read Full Article</a>  •  ` +
+    `⚡ <a href="${escapeTelegramHtml(dashboardHref)}">Dashboard &amp; Sources</a>\n` +
+    `<i>${escapeTelegramHtml(closingNote)}</i>`;
+
+  const plain = `Read Article: ${blogHref}\nDashboard & Sources: ${dashboardHref}`;
+
+  return { html, plain, blogHref, dashboardHref };
+}
+
 interface TelegramBlockOptions {
   limit: number;
   footer: string;
+  footerPlain: string;
   includeWhy: boolean;
   maxItems: number;
   intro: string;
@@ -222,34 +256,31 @@ function buildTelegramMessage(
   payload: AudioBriefDeliveryPayload | TextBriefDeliveryPayload,
   options: TelegramBlockOptions,
 ): string {
-  const { limit, footer, includeWhy, maxItems, intro, header } = options;
+  const { limit, footer, footerPlain, includeWhy, maxItems, intro, header } = options;
 
   const blocks: string[] = [];
   let used = header.length + intro.length + footer.length;
 
   for (const [index, item] of payload.items.slice(0, maxItems).entries()) {
     const sourceBadge = `[${escapeTelegramHtml(item.source.toUpperCase())}]`;
-    const link = buildItemLink(item.url, item.title);
 
-    // The "why it matters" line is the first thing that is shortened: it is
-    // supplementary, the link and the title are not.
+    // Keep highlights clean (no inline raw RSS URLs); users can read the
+    // full digest article or inspect source links in their Console dashboard.
     const why =
       includeWhy && item.whyItMatters
-        ? `\n   ↳ <i>${escapeTelegramHtml(truncateText(item.whyItMatters, 200))}</i>`
+        ? `\n   ↳ <i>${escapeTelegramHtml(truncateText(item.whyItMatters, 120))}</i>`
         : "";
 
-    let block = `${index + 1}. <b>${sourceBadge}</b> ${link}${why}`;
     let title = item.title;
+    let block = `${index + 1}. <b>${sourceBadge}</b> ${escapeTelegramHtml(title)}${why}`;
 
     while (block.length + used > limit && title.length > 24) {
       title = truncateText(title, Math.max(24, Math.floor(title.length * 0.8)));
-      const rebuilt = buildItemLink(item.url, title);
-      block = `${index + 1}. <b>${sourceBadge}</b> ${rebuilt}${why}`;
+      block = `${index + 1}. <b>${sourceBadge}</b> ${escapeTelegramHtml(title)}${why}`;
     }
 
     if (block.length + used > limit) {
-      // Still too long: drop the explanation and try again.
-      const withoutWhy = `${index + 1}. <b>${sourceBadge}</b> ${buildItemLink(item.url, title)}`;
+      const withoutWhy = `${index + 1}. <b>${sourceBadge}</b> ${escapeTelegramHtml(title)}`;
       if (withoutWhy.length + used > limit) break;
       block = withoutWhy;
     }
@@ -264,37 +295,19 @@ function buildTelegramMessage(
     return message;
   }
 
-  // Last resort: a caption without any markup, so that Telegram never has to
-  // parse an unbalanced document.
+  // Last resort: a concise plain-text fallback without raw item URLs.
   const plain = [
     `First Cup Tech — Daily Brief (${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date())})`,
     payload.title || "",
     ...payload.items
       .slice(0, maxItems)
-      .map(
-        (item, index) =>
-          `${index + 1}. [${item.source.toUpperCase()}] ${item.title}\n   ${item.url}`,
-      ),
+      .map((item, index) => `${index + 1}. [${item.source.toUpperCase()}] ${item.title}`),
+    footerPlain,
   ]
     .filter(Boolean)
     .join("\n\n");
 
   return plain.length <= limit ? plain : plain.slice(0, limit);
-}
-
-/**
- * Render the link of an item.
- *
- * The URL comes from an RSS feed and is therefore attacker controlled: it is
- * only used when it is an http(s) URL, and it is HTML escaped before it is
- * interpolated into the `href` attribute.
- */
-function buildItemLink(url: string | undefined | null, title: string): string {
-  const safeTitle = escapeTelegramHtml(title);
-  if (!url || !isSafeHttpUrl(url)) {
-    return safeTitle;
-  }
-  return `<a href="${escapeTelegramHtml(url)}">${safeTitle}</a>`;
 }
 
 export class TelegramDeliveryAdapter implements DeliveryChannelAdapter {
@@ -321,12 +334,12 @@ export class TelegramDeliveryAdapter implements DeliveryChannelAdapter {
 
     const header = `☕ <b>First Cup Tech — Daily Brief</b> (${dateStr})\n`;
     const intro = `<i>${escapeTelegramHtml(truncateText(payload.title || "Your executive morning tech brief", 140))}</i>\n\n`;
-    const footer =
-      "\n\n🎙️ <i>Listen to the 3-min audio attached above. Have a high-impact build day!</i>";
+    const footer = buildActionFooter(payload, "Listen to the audio attached above.");
 
     return buildTelegramMessage(payload, {
       limit: TELEGRAM_CAPTION_LIMIT,
-      footer,
+      footer: footer.html,
+      footerPlain: footer.plain,
       includeWhy: true,
       maxItems: 5,
       intro,
@@ -342,13 +355,13 @@ export class TelegramDeliveryAdapter implements DeliveryChannelAdapter {
 
     const header = `☕ <b>First Cup Tech — Daily Brief</b> (${dateStr})\n`;
     const intro = `<i>${escapeTelegramHtml(truncateText(payload.title || "Your executive morning tech brief", 140))}</i>\n\n`;
-    const footer =
-      "\n\n📝 <i>Here is your executive morning tech briefing. Have a high-impact build day!</i>";
+    const footer = buildActionFooter(payload, "Have a high-impact build day!");
 
     return buildTelegramMessage(payload, {
       limit: TELEGRAM_TEXT_LIMIT,
-      footer,
-      includeWhy: false,
+      footer: footer.html,
+      footerPlain: footer.plain,
+      includeWhy: true,
       maxItems: 5,
       intro,
       header,

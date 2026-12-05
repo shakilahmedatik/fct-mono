@@ -1,5 +1,5 @@
 import { db, schema } from "@repo/db";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import { workerLogger } from "../lib/logger";
 import { ensureAudioReady, TransientDeliveryError } from "./guards";
 import { emailDelivery, telegramDelivery } from "./index";
@@ -150,6 +150,33 @@ export async function deliverDigestToUser(params: {
     whyItMatters: i.whyItMatters,
   }));
 
+  const webBase = (
+    process.env.WEB_URL ||
+    process.env.NEXT_PUBLIC_WEB_URL ||
+    "https://firstcup.tech"
+  ).replace(/\/+$/, "");
+  const appBase = (
+    process.env.APP_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://app.firstcup.tech"
+  ).replace(/\/+$/, "");
+
+  const dayStart = new Date(digest.digestDate);
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+
+  const matchingBlogPost = await db.query.blogPosts.findFirst({
+    where: and(gte(schema.blogPosts.digestDate, dayStart), lt(schema.blogPosts.digestDate, dayEnd)),
+    orderBy: [desc(schema.blogPosts.publishedAt)],
+    columns: { slug: true },
+  });
+
+  const blogUrl = matchingBlogPost?.slug
+    ? `${webBase}/blog/${matchingBlogPost.slug}`
+    : `${webBase}/blog`;
+  const dashboardUrl = `${appBase}/dashboard`;
+
   const audioUrl = digest.audioBrief?.status === "ready" ? digest.audioBrief.audioUrl : undefined;
   const durationSec = digest.audioBrief?.durationSec ?? 180;
 
@@ -165,6 +192,8 @@ export async function deliverDigestToUser(params: {
       items: deliveryItems,
       digestId,
       userId,
+      blogUrl,
+      dashboardUrl,
     });
   } else {
     let unsubscribeUrl: string | null = null;

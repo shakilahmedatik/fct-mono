@@ -41,6 +41,19 @@ const adminDigestQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
 
+const adminContactsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  q: z.string().trim().min(1).max(200).optional(),
+});
+
+const adminSubscribersQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  q: z.string().trim().min(1).max(200).optional(),
+  status: z.enum(["active", "unsubscribed"]).optional(),
+});
+
 export const adminRouter = new Hono<AppBindings>()
   .use("*", authGuard)
   // Any back-office role may enter; each route then demands its own permission
@@ -238,4 +251,87 @@ export const adminRouter = new Hono<AppBindings>()
     ]);
 
     return c.json({ digests, total: total[0]?.value ?? 0, limit, offset });
+  })
+  .get("/contacts", requirePermission({ dashboard: ["read"] }), async (c) => {
+    const query = adminContactsQuerySchema.safeParse({
+      limit: c.req.query("limit") ?? 50,
+      offset: c.req.query("offset") ?? 0,
+      q: c.req.query("q") ?? undefined,
+    });
+
+    if (!query.success) {
+      return c.json({ error: "Invalid query parameters" }, 400);
+    }
+
+    const { limit, offset, q } = query.data;
+    const where = q
+      ? or(
+          ilike(schema.contactMessages.name, `%${q}%`),
+          ilike(schema.contactMessages.email, `%${q}%`),
+          ilike(schema.contactMessages.subject, `%${q}%`),
+          ilike(schema.contactMessages.message, `%${q}%`),
+        )
+      : undefined;
+
+    const [contacts, total] = await Promise.all([
+      db.query.contactMessages.findMany({
+        where,
+        orderBy: [desc(schema.contactMessages.createdAt)],
+        limit,
+        offset,
+      }),
+      db.select({ value: count() }).from(schema.contactMessages).where(where),
+    ]);
+
+    return c.json({ contacts, total: total[0]?.value ?? 0, limit, offset });
+  })
+  .delete("/contacts/:id", requirePermission({ user: ["ban"] }), async (c) => {
+    const id = c.req.param("id");
+    const [deleted] = await db
+      .delete(schema.contactMessages)
+      .where(eq(schema.contactMessages.id, id))
+      .returning({ id: schema.contactMessages.id });
+
+    if (!deleted) {
+      return c.json({ error: "Contact message not found" }, 404);
+    }
+
+    return c.json({ deleted: true, id: deleted.id });
+  })
+  .get("/subscribers", requirePermission({ dashboard: ["read"] }), async (c) => {
+    const query = adminSubscribersQuerySchema.safeParse({
+      limit: c.req.query("limit") ?? 50,
+      offset: c.req.query("offset") ?? 0,
+      q: c.req.query("q") ?? undefined,
+      status: c.req.query("status") ?? undefined,
+    });
+
+    if (!query.success) {
+      return c.json({ error: "Invalid query parameters" }, 400);
+    }
+
+    const { limit, offset, q, status } = query.data;
+    const conditions: SQL[] = [];
+    if (status) conditions.push(eq(schema.newsletterSubscribers.status, status));
+    if (q) conditions.push(ilike(schema.newsletterSubscribers.email, `%${q}%`));
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [subscribers, total] = await Promise.all([
+      db.query.newsletterSubscribers.findMany({
+        where,
+        orderBy: [desc(schema.newsletterSubscribers.subscribedAt)],
+        limit,
+        offset,
+        columns: {
+          id: true,
+          email: true,
+          status: true,
+          subscribedAt: true,
+          lastEmailedAt: true,
+        },
+      }),
+      db.select({ value: count() }).from(schema.newsletterSubscribers).where(where),
+    ]);
+
+    return c.json({ subscribers, total: total[0]?.value ?? 0, limit, offset });
   });

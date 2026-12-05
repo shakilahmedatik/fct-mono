@@ -31,6 +31,10 @@ export interface AudioBriefDeliveryPayload {
   items: DeliveryItemHighlight[];
   digestId?: string;
   userId?: string;
+  /** Public web article URL for this edition. */
+  blogUrl?: string | null;
+  /** Console dashboard URL where the user can inspect full sources. */
+  dashboardUrl?: string | null;
   /** Per-recipient unsubscribe link (newsletter subscribers only). */
   unsubscribeUrl?: string | null;
 }
@@ -43,6 +47,10 @@ export interface TextBriefDeliveryPayload {
   items: DeliveryItemHighlight[];
   digestId?: string;
   userId?: string;
+  /** Public web article URL for this edition. */
+  blogUrl?: string | null;
+  /** Console dashboard URL where the user can inspect full sources. */
+  dashboardUrl?: string | null;
 }
 
 export interface DeliveryResult {
