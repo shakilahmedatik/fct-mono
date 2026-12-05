@@ -92,7 +92,13 @@ export default function AdminUsersPage() {
         roleFilter === "trial" ? rows.filter((r) => r.role.toLowerCase() === "trial") : rows;
 
       setUsers(visibleRows);
-      setTotal(typeof data.total === "number" ? data.total : null);
+      setTotal(
+        roleFilter === "trial"
+          ? visibleRows.length
+          : typeof data.total === "number"
+            ? data.total
+            : null,
+      );
     } catch {
       setUsers([]);
       setTotal(null);

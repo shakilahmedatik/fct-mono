@@ -65,7 +65,7 @@ export default function PlaygroundPage() {
   const p = usePipeline();
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 w-full min-w-0 pb-12">
       {/* Session Management & Quick Toggles */}
       <Header
         sessionId={p.sessionId}
@@ -120,18 +120,18 @@ export default function PlaygroundPage() {
 
       {/* Tabbed Interactive AI & Pipeline Workbench */}
       <Tabs defaultValue="prompt" className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
-          <div>
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-border/60 pb-3">
+          <div className="min-w-0">
             <h2 className="text-base font-bold text-foreground">
               Interactive AI & Pipeline Workbench
             </h2>
             <p className="text-xs text-muted-foreground">
-              Directly experiment with LLM prompt templates, Kokoro & Neural TTS synthesis, and
-              semantic vector embeddings.
+              Directly experiment with LLM prompt templates, neural TTS synthesis, and semantic
+              vector embeddings.
             </p>
           </div>
 
-          <TabsList className="bg-muted/60 p-1">
+          <TabsList className="bg-muted/60 p-1 w-full xl:w-auto max-w-full overflow-x-auto justify-start shrink-0">
             <TabsTrigger value="prompt" className="gap-2 text-xs font-semibold">
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               <span>Prompt Engineering</span>

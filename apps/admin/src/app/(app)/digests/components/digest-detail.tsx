@@ -46,8 +46,8 @@ export function DigestDetail({
       {/* 1. Publication Status Switch Card */}
       <Card className="border-border/80 bg-card shadow-xs">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
               <CardTitle className="text-base font-semibold">
                 {digest.title || "Daily Briefing"}
               </CardTitle>
@@ -85,12 +85,17 @@ export function DigestDetail({
               id="publication-status-switch"
               checked={digest.status === "delivered"}
               disabled
+              className={
+                digest.status === "delivered"
+                  ? "bg-accent disabled:opacity-90"
+                  : "disabled:opacity-75"
+              }
               label="Publication Status"
               description="The admin API exposes no endpoint that changes a digest's publication status, so this control is read-only."
             />
           </div>
 
-          <div className="flex items-center gap-2 pt-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-muted-foreground">
             <span>Distribution channel recorded for this brief:</span>
             <Badge variant="outline">{digest.audioBrief?.deliveryChannel || "Not reported"}</Badge>
           </div>
@@ -100,18 +105,18 @@ export function DigestDetail({
       {/* 2. Audio Script Editor Card */}
       <Card className="border-border/80 bg-card shadow-xs">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
                 <Headphones className="h-4 w-4 text-accent" />
                 <span>Audio Script Editor</span>
               </CardTitle>
               <CardDescription className="text-xs">
-                Synthesized narration script for the Kokoro v0.19 neural voice engine.
+                Synthesized narration script for the daily audio voice engine.
               </CardDescription>
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <Badge variant="secondary">{wordCount} words</Badge>
               <Badge variant="outline">~{estimatedDurationSec}s duration</Badge>
             </div>

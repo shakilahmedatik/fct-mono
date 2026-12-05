@@ -85,14 +85,16 @@ export function UserManageDialog({
           <div className="space-y-5 my-2">
             {/* Account Identity Card */}
             <div className="p-4 rounded-xl border border-border/60 bg-muted/30 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-foreground font-bold text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground font-bold text-sm">
                     {user.name.charAt(0).toUpperCase()}
                   </div>
-                  <div>
-                    <div className="font-semibold text-sm text-foreground">{user.name}</div>
-                    <div className="text-xs text-muted-foreground">{user.email}</div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm text-foreground truncate">
+                      {user.name}
+                    </div>
+                    <div className="text-xs text-muted-foreground truncate">{user.email}</div>
                   </div>
                 </div>
                 <Badge variant={user.plan === "PRO" ? "success" : "secondary"}>
@@ -100,7 +102,7 @@ export function UserManageDialog({
                 </Badge>
               </div>
 
-              <div className="pt-2 border-t border-border/40 grid grid-cols-2 gap-2 text-xs">
+              <div className="pt-2 border-t border-border/40 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 <div>
                   <span className="text-muted-foreground">User ID:</span>
                   <button
@@ -117,7 +119,7 @@ export function UserManageDialog({
                     )}
                   </button>
                 </div>
-                <div className="text-right">
+                <div className="sm:text-right">
                   <span className="text-muted-foreground">Telegram: </span>
                   <span className="text-foreground font-mono">Not reported by the API</span>
                 </div>

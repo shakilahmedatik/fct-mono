@@ -117,15 +117,14 @@ export function ThemeToggle({
               aria-label={label}
               onClick={() => setTheme(value)}
               className={cn(
-                "inline-flex min-w-0 flex-1 cursor-pointer select-none items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "inline-flex min-w-0 flex-1 cursor-pointer select-none items-center justify-center gap-1 whitespace-nowrap rounded-md px-1 py-1 text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isSelected
                   ? "bg-card text-foreground shadow-xs font-semibold"
                   : "hover:bg-muted/60 hover:text-foreground",
               )}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {/* The label truncates rather than pushing the control wider. */}
-              <span className="truncate">{label}</span>
+              <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{label}</span>
             </button>
           );
         })}

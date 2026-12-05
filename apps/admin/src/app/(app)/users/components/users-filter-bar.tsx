@@ -67,7 +67,6 @@ export function UsersFilterBar({
             <SelectOption value="admin">Admin</SelectOption>
             <SelectOption value="support">Support</SelectOption>
             <SelectOption value="subscriber">Subscriber</SelectOption>
-            <SelectOption value="trial">Trial</SelectOption>
           </Select>
         </div>
 
@@ -109,7 +108,7 @@ export function UsersFilterBar({
             size="sm"
             onClick={onRefresh}
             disabled={isLoading}
-            className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+            className="h-9 px-2 gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
             aria-label="Reload users"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />

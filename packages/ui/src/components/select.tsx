@@ -15,7 +15,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     const errorId = hasErrorText ? `${selectId}-error` : undefined;
 
     const selectControl = (
-      <div className="relative flex w-full items-center">
+      <div className="relative flex w-full min-w-0 items-center">
         {leftIcon && (
           <div className="pointer-events-none absolute left-3 flex items-center justify-center text-muted-foreground">
             {leftIcon}
@@ -35,7 +35,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
               : errorId
           }
           className={cn(
-            "flex h-10 w-full appearance-none rounded-lg border border-border bg-background px-3 py-2 pr-9 text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 text-foreground cursor-pointer",
+            "block h-10 w-full appearance-none [-webkit-appearance:none] [-moz-appearance:none] truncate whitespace-nowrap rounded-lg border border-border bg-background px-3 py-2 pr-9 text-sm leading-normal ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 text-foreground cursor-pointer",
             leftIcon && "pl-10",
             error && "border-destructive text-destructive focus-visible:ring-destructive",
             className,

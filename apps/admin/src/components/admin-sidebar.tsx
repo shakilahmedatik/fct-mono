@@ -112,9 +112,9 @@ export function AdminSidebar() {
         </Badge>
       </div>
 
-      <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="h-6 w-6 shrink-0 rounded-full bg-accent/20 text-accent flex items-center justify-center font-bold text-[10px] border border-accent/30">
+      <div className="min-w-0 space-y-2 text-xs">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="h-7 w-7 shrink-0 rounded-full bg-accent/20 text-accent flex items-center justify-center font-bold text-[10px] border border-accent/30">
             {initialsFor(profile?.name)}
           </div>
           <div className="min-w-0 flex-1">
@@ -126,11 +126,12 @@ export function AdminSidebar() {
             </div>
           </div>
         </div>
-        {/* An email address is one long unbreakable token; without `truncate` it
-            forces the sidebar wider than `w-64`. */}
-        <Badge variant="outline" className="min-w-0 shrink truncate">
+        <div
+          className="truncate rounded-md border border-border/70 bg-muted/30 px-2.5 py-1 text-[11px] font-medium text-muted-foreground"
+          title={profile?.email ?? undefined}
+        >
           {profile?.email ?? "—"}
-        </Badge>
+        </div>
       </div>
 
       {profileError && (

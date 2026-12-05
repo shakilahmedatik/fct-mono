@@ -92,7 +92,7 @@ export function QueueDashboard({ queues, onRefresh }: Props) {
       </div>
 
       {/* Queue Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {(queues || []).map((q) => {
           const isSelected = selectedQueue === q.name;
           return (
@@ -114,7 +114,7 @@ export function QueueDashboard({ queues, onRefresh }: Props) {
                   : "border-border/60 bg-card/60 hover:border-border/90"
               }`}
             >
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between gap-2 mb-2">
                 <span
                   className="font-bold font-mono text-xs text-foreground truncate"
                   title={q.name}
