@@ -22,7 +22,6 @@ import {
 } from "@repo/ui";
 import {
   ArrowUpRight,
-  Cpu,
   Database,
   HardDrive,
   Headphones,
@@ -36,14 +35,32 @@ import {
 import Link from "next/link";
 import * as React from "react";
 
-interface QueueInfo {
+interface RecentDigestSummary {
+  id: string;
+  title: string | null;
+  status: string;
+  digestDate: string;
+  isMaster: boolean;
+  audioBrief: {
+    status: string;
+    durationSec?: number | null;
+    provider?: string | null;
+    deliveryChannel?: string | null;
+  } | null;
+  deliverySummary?: {
+    channels: Array<{ channel: string; sent: number; failed: number; skipped: number }>;
+    totalSent: number;
+    totalFailed: number;
+    totalSkipped: number;
+  };
+}
+
+interface InfraServiceNode {
+  id: "postgres" | "redis" | "storage" | "pipeline" | string;
   name: string;
-  waiting: number;
-  active: number;
-  completed: number;
-  failed: number;
-  delayed: number;
-  paused: number;
+  detail: string;
+  ok: boolean | null;
+  statusLabel: string;
 }
 
 interface RecentUser {
@@ -63,19 +80,48 @@ interface PlatformStats {
   totalFeedback: number;
 }
 
-/**
- * Static description of the known worker queues. This is documentation about
- * the queue names, not a measurement — the counters come from the API.
- */
-const QUEUE_DESCRIPTIONS: Record<string, string> = {
-  digest: "Crawl signals, semantic clustering, ranking",
-  audio: "Kokoro TTS voice synthesis & audio brief packaging",
-  telegram: "Instant audio & text broadcast dispatch",
-  email: "HTML daily briefing newsletter dispatch",
-};
+const DEFAULT_INFRA_NODES: InfraServiceNode[] = [
+  {
+    id: "postgres",
+    name: "Neon Postgres",
+    detail: "pgvector · Primary database",
+    ok: null,
+    statusLabel: "Unchecked",
+  },
+  {
+    id: "redis",
+    name: "Upstash Redis",
+    detail: "Cache & rate limiting",
+    ok: null,
+    statusLabel: "Unchecked",
+  },
+  {
+    id: "storage",
+    name: "Cloudflare R2",
+    detail: "Audio bucket",
+    ok: null,
+    statusLabel: "Unchecked",
+  },
+  {
+    id: "pipeline",
+    name: "AI & Audio Pipeline",
+    detail: "GitHub Actions · Direct runner",
+    ok: null,
+    statusLabel: "Unchecked",
+  },
+];
 
-function describeQueue(name: string): string {
-  return QUEUE_DESCRIPTIONS[name] ?? "Background worker queue";
+function serviceIcon(id: string): React.ReactNode {
+  switch (id) {
+    case "postgres":
+      return <Database className="h-4 w-4" />;
+    case "redis":
+      return <Server className="h-4 w-4" />;
+    case "storage":
+      return <HardDrive className="h-4 w-4" />;
+    default:
+      return <Headphones className="h-4 w-4" />;
+  }
 }
 
 function formatNumber(value: number): string {
@@ -84,8 +130,10 @@ function formatNumber(value: number): string {
 
 export default function AdminDashboardPage() {
   const [stats, setStats] = React.useState<PlatformStats | null>(null);
-  const [queues, setQueues] = React.useState<QueueInfo[]>([]);
+  const [recentDigests, setRecentDigests] = React.useState<RecentDigestSummary[]>([]);
   const [recentUsers, setRecentUsers] = React.useState<RecentUser[]>([]);
+  const [infraServices, setInfraServices] = React.useState<InfraServiceNode[]>(DEFAULT_INFRA_NODES);
+  const [queueMode, setQueueMode] = React.useState<"direct" | "queue" | null>(null);
   const [apiHealthy, setApiHealthy] = React.useState<boolean | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -97,10 +145,11 @@ export default function AdminDashboardPage() {
     try {
       const client = createApiClient();
 
-      const [statsRes, queuesRes, usersRes] = await Promise.all([
+      const [statsRes, digestsRes, usersRes, infraRes] = await Promise.all([
         client.admin.stats.$get(),
-        client.admin.playground.queues.status.$get(),
+        client.admin.digests.$get({ query: { limit: 5, offset: 0 } }),
         client.admin.users.$get({ query: { limit: 5 } }),
+        client.admin.infrastructure.$get(),
       ]);
 
       if (statsRes.ok) {
@@ -117,11 +166,13 @@ export default function AdminDashboardPage() {
         setLoadError(`Platform metrics are unavailable (HTTP ${statsRes.status}).`);
       }
 
-      if (queuesRes.ok) {
-        const data = await queuesRes.json();
-        setQueues(Array.isArray(data.queues) ? (data.queues as QueueInfo[]) : []);
+      if (digestsRes.ok) {
+        const data = await digestsRes.json();
+        setRecentDigests(
+          Array.isArray(data.digests) ? (data.digests as RecentDigestSummary[]) : [],
+        );
       } else {
-        setQueues([]);
+        setRecentDigests([]);
       }
 
       if (usersRes.ok) {
@@ -148,8 +199,16 @@ export default function AdminDashboardPage() {
         setRecentUsers([]);
       }
 
-      // The API exposes its own health probe; nothing else is reported for
-      // the infrastructure dependencies.
+      if (infraRes.ok) {
+        const infraData = await infraRes.json();
+        if (Array.isArray(infraData.services)) {
+          setInfraServices(infraData.services as InfraServiceNode[]);
+        }
+        if (infraData.queueMode === "direct" || infraData.queueMode === "queue") {
+          setQueueMode(infraData.queueMode);
+        }
+      }
+
       try {
         const healthRes = await client.health.$get();
         setApiHealthy(healthRes.ok);
@@ -176,7 +235,7 @@ export default function AdminDashboardPage() {
             Platform Operations
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Autonomous crawler metrics, pipeline telemetry, and worker queue health.
+            Daily pipeline runs, delivery telemetry, and live infrastructure health.
           </p>
         </div>
         <Button
@@ -205,7 +264,6 @@ export default function AdminDashboardPage() {
 
       {/* 4 Platform Metric Tiles using @repo/ui StatCard */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* 1. Total Users */}
         <StatCard
           title="Total Users"
           value={stats ? formatNumber(stats.totalUsers) : "—"}
@@ -213,7 +271,6 @@ export default function AdminDashboardPage() {
           description="Accounts registered on the platform"
         />
 
-        {/* 2. Newsletter Subscribers */}
         <StatCard
           title="Newsletter Subscribers"
           value={stats ? formatNumber(stats.totalSubscribers) : "—"}
@@ -221,7 +278,6 @@ export default function AdminDashboardPage() {
           description="Active email audience"
         />
 
-        {/* 3. Digests Generated */}
         <StatCard
           title="Digests Generated"
           value={stats ? formatNumber(stats.totalDigests) : "—"}
@@ -229,7 +285,6 @@ export default function AdminDashboardPage() {
           description="Master &amp; cohort runs"
         />
 
-        {/* 4. Feedback Records */}
         <StatCard
           title="Feedback Records"
           value={stats ? formatNumber(stats.totalFeedback) : "—"}
@@ -238,18 +293,22 @@ export default function AdminDashboardPage() {
         />
       </div>
 
-      {/* BullMQ Queue Status Table */}
+      {/* Recent Pipeline Runs & Delivery Summary */}
       <Card className="border-border/80 bg-card shadow-xs">
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
           <div>
-            <CardTitle className="text-base font-semibold">BullMQ Autonomous Queues</CardTitle>
+            <CardTitle className="text-base font-semibold">Recent Pipeline Runs</CardTitle>
             <CardDescription className="text-xs">
-              Real-time telemetry across background worker pools
+              Latest generated briefings, audio status, and outbound delivery channels
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Badge variant="outline" className="text-xs">
-              {queues.length} Worker Pools
+              {queueMode === "direct"
+                ? "Direct Mode · GitHub Actions"
+                : queueMode === "queue"
+                  ? "BullMQ Queue Mode"
+                  : "Execution Unchecked"}
             </Badge>
             <Badge variant={apiHealthy === false ? "destructive" : "success"} className="text-xs">
               {apiHealthy === null
@@ -258,6 +317,17 @@ export default function AdminDashboardPage() {
                   ? "API Reachable"
                   : "API Unreachable"}
             </Badge>
+            <Link
+              href="/digests"
+              className={buttonVariants({
+                variant: "ghost",
+                size: "sm",
+                className: "gap-1 text-xs text-accent",
+              })}
+            >
+              <span>Pipeline &amp; Delivery Log</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
         </CardHeader>
         <CardContent>
@@ -268,11 +338,11 @@ export default function AdminDashboardPage() {
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
-          ) : queues.length === 0 ? (
+          ) : recentDigests.length === 0 ? (
             <EmptyState
-              icon={<Cpu className="h-6 w-6 text-muted-foreground" />}
-              title="No Queue Metrics Available"
-              description="The background queue broker returned no worker pool metrics."
+              icon={<Radio className="h-6 w-6 text-muted-foreground" />}
+              title="No Pipeline Runs Recorded"
+              description="No daily editions have been generated in the platform database yet."
               action={
                 <Button variant="outline" size="sm" onClick={loadData}>
                   Retry Connection
@@ -283,51 +353,85 @@ export default function AdminDashboardPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Queue Name</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead className="text-center">Waiting</TableHead>
-                  <TableHead className="text-center">Active</TableHead>
-                  <TableHead className="text-center">Completed</TableHead>
-                  <TableHead className="text-center">Failed</TableHead>
-                  <TableHead className="text-right">Health Status</TableHead>
+                  <TableHead>Edition</TableHead>
+                  <TableHead>Audience</TableHead>
+                  <TableHead>Audio</TableHead>
+                  <TableHead>Distribution Channels</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Date</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {queues.map((q) => (
-                  <TableRow key={q.name}>
-                    <TableCell className="font-mono text-xs font-semibold">{q.name}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {describeQueue(q.name)}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Badge variant={q.waiting > 0 ? "warning" : "secondary"}>{q.waiting}</Badge>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      {q.active > 0 ? (
-                        <Badge variant="warning" className="animate-pulse">
-                          {q.active} running
+                {recentDigests.map((digest) => {
+                  const channels = digest.deliverySummary?.channels ?? [];
+                  const isAudioReady = digest.audioBrief?.status === "ready";
+                  const dateLabel = digest.digestDate
+                    ? new Date(digest.digestDate).toLocaleString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : "—";
+
+                  return (
+                    <TableRow key={digest.id}>
+                      <TableCell className="text-xs font-semibold text-foreground max-w-[220px] truncate">
+                        {digest.title || "Daily Tech Briefing"}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="secondary" className="text-[11px]">
+                          {digest.isMaster ? "Global Master" : "Personal"}
                         </Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">0</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-center text-xs font-medium">
-                      {q.completed.toLocaleString()}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      {q.failed > 0 ? (
-                        <Badge variant="destructive">{q.failed}</Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">0</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Badge variant={q.active > 0 ? "success" : "secondary"}>
-                        {q.active > 0 ? "Active" : "Idle"}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={isAudioReady ? "success" : "warning"}
+                          className="text-[11px]"
+                        >
+                          {isAudioReady
+                            ? `Ready (${Math.round(digest.audioBrief?.durationSec ?? 0)}s)`
+                            : digest.audioBrief?.status || "pending"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {channels.length > 0 ? (
+                            channels.map((ch) => (
+                              <Badge
+                                key={ch.channel}
+                                variant={
+                                  ch.sent > 0
+                                    ? "success"
+                                    : ch.failed > 0
+                                      ? "destructive"
+                                      : "outline"
+                                }
+                                className="capitalize text-[11px]"
+                              >
+                                {ch.channel}: {ch.sent}
+                                {ch.failed > 0 ? ` (${ch.failed} err)` : ""}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-xs text-muted-foreground">None recorded</span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={digest.status === "delivered" ? "success" : "warning"}
+                          className="capitalize text-[11px]"
+                        >
+                          {digest.status === "delivered" ? "Published" : digest.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-muted-foreground whitespace-nowrap">
+                        {dateLabel}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           )}
@@ -336,7 +440,6 @@ export default function AdminDashboardPage() {
 
       {/* User Growth & Activity Telemetry (2-Column Grid) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Platform Totals Card */}
         <Card className="border-border/80 bg-card shadow-xs flex flex-col justify-between">
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
             <div>
@@ -469,7 +572,8 @@ export default function AdminDashboardPage() {
           <div>
             <h3 className="font-semibold text-base text-foreground">Infrastructure Services</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Core storage, cache, and ML synthesis node status
+              Live database, cache, object storage, and AI/TTS pipeline configuration reported by
+              the API
             </p>
           </div>
           <Badge variant={apiHealthy === false ? "destructive" : "success"} className="gap-1.5">
@@ -487,57 +591,28 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-xl border border-border/40 bg-muted/20 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-9 w-9 shrink-0 rounded-lg bg-accent/10 text-accent flex items-center justify-center">
-                <Database className="h-4 w-4" />
+          {infraServices.map((node) => (
+            <div
+              key={node.id}
+              className="p-4 rounded-xl border border-border/40 bg-muted/20 flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-9 w-9 shrink-0 rounded-lg bg-accent/10 text-accent flex items-center justify-center">
+                  {serviceIcon(node.id)}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm text-foreground truncate">{node.name}</div>
+                  <div className="text-xs text-muted-foreground truncate">{node.detail}</div>
+                </div>
               </div>
-              <div className="min-w-0">
-                <div className="font-semibold text-sm text-foreground truncate">PostgreSQL 17</div>
-                <div className="text-xs text-muted-foreground truncate">pgvector enabled</div>
-              </div>
+              <Badge
+                variant={node.ok === null ? "outline" : node.ok ? "success" : "destructive"}
+                className="shrink-0"
+              >
+                {node.statusLabel}
+              </Badge>
             </div>
-            <Badge variant="outline">Not reported</Badge>
-          </div>
-
-          <div className="p-4 rounded-xl border border-border/40 bg-muted/20 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-9 w-9 shrink-0 rounded-lg bg-accent/10 text-accent flex items-center justify-center">
-                <Server className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-semibold text-sm text-foreground truncate">Valkey 7.2</div>
-                <div className="text-xs text-muted-foreground truncate">Queue broker</div>
-              </div>
-            </div>
-            <Badge variant="outline">Not reported</Badge>
-          </div>
-
-          <div className="p-4 rounded-xl border border-border/40 bg-muted/20 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-9 w-9 shrink-0 rounded-lg bg-accent/10 text-accent flex items-center justify-center">
-                <HardDrive className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-semibold text-sm text-foreground truncate">RustFS S3</div>
-                <div className="text-xs text-muted-foreground truncate">Audio bucket</div>
-              </div>
-            </div>
-            <Badge variant="outline">Not reported</Badge>
-          </div>
-
-          <div className="p-4 rounded-xl border border-border/40 bg-muted/20 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-9 w-9 shrink-0 rounded-lg bg-accent/10 text-accent flex items-center justify-center">
-                <Headphones className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-semibold text-sm text-foreground truncate">Kokoro TTS</div>
-                <div className="text-xs text-muted-foreground truncate">v0.19 engine</div>
-              </div>
-            </div>
-            <Badge variant="outline">Not reported</Badge>
-          </div>
+          ))}
         </div>
       </Card>
     </div>

@@ -540,7 +540,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       expect(inspector.contains("Platform Operations")).toBeTrue();
       expect(
         inspector.contains(
-          "Autonomous crawler metrics, pipeline telemetry, and worker queue health.",
+          "Daily pipeline runs, delivery telemetry, and live infrastructure health.",
         ),
       ).toBeTrue();
 
@@ -602,7 +602,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       expect(dashSrc.includes('user.status === "active" ? "Active" : "Suspended"')).toBeTrue();
     });
 
-    test("4.4 Infrastructure Services card renders operational status across all 4 service nodes", () => {
+    test("4.4 Infrastructure Services card renders real production infrastructure nodes and unchecked initial state", () => {
       const inspector = inspectHtml(el(ThemeProvider, null, el(AdminDashboardPage)));
 
       // The health badge reflects the real probe result; it is "unchecked"
@@ -610,58 +610,38 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       expect(inspector.contains("Health Unchecked")).toBeTrue();
       expect(inspector.contains("All Systems Normal")).toBeFalse();
 
-      // Service 1: PostgreSQL 17
-      expect(inspector.contains("PostgreSQL 17")).toBeTrue();
-      expect(inspector.contains("pgvector enabled")).toBeTrue();
+      expect(inspector.contains("Neon Postgres")).toBeTrue();
+      expect(inspector.contains("Upstash Redis")).toBeTrue();
+      expect(inspector.contains("Cloudflare R2")).toBeTrue();
+      expect(inspector.contains("AI &amp; Audio Pipeline")).toBeTrue();
 
-      // Service 2: Valkey 7.2
-      expect(inspector.contains("Valkey 7.2")).toBeTrue();
-      expect(inspector.contains("Queue broker")).toBeTrue();
-
-      // Service 3: RustFS S3
-      expect(inspector.contains("RustFS S3")).toBeTrue();
-      expect(inspector.contains("Audio bucket")).toBeTrue();
-
-      // Service 4: Kokoro TTS
-      expect(inspector.contains("Kokoro TTS")).toBeTrue();
-      expect(inspector.contains("v0.19 engine")).toBeTrue();
-
-      // Service health is not reported by the admin API yet.
-      expect(inspector.contains("Not reported")).toBeTrue();
+      // Local-only RustFS placeholder is gone.
+      expect(inspector.contains("RustFS S3")).toBeFalse();
+      expect(inspector.contains("Unchecked")).toBeTrue();
       expect(inspector.contains("Operational")).toBeFalse();
     });
   });
 
   // =========================================================================
-  // Area 5: BullMQ Queue Table & Loading Fallbacks
+  // Area 5: Recent Pipeline Runs Table & Loading Fallbacks
   // =========================================================================
-  describe("Area 5: BullMQ Queue Table & Loading Fallbacks", () => {
-    test("5.1 BullMQ Autonomous Queues card renders its header, pool count and API health badge", () => {
+  describe("Area 5: Recent Pipeline Runs Table & Loading Fallbacks", () => {
+    test("5.1 Recent Pipeline Runs card renders its header, execution mode and API health badge", () => {
       const inspector = inspectHtml(el(ThemeProvider, null, el(AdminDashboardPage)));
 
-      // Header badges report the real state: no pools known yet and the API
-      // health not yet probed.
-      expect(inspector.contains("0 Worker Pools")).toBeTrue();
+      expect(inspector.contains("Recent Pipeline Runs")).toBeTrue();
+      expect(inspector.contains("Execution Unchecked")).toBeTrue();
       expect(inspector.contains("API Unchecked")).toBeTrue();
 
-      // The queue rows come from the API, so the table is only rendered once
-      // the metrics arrive - during the initial load the card shows skeletons.
-      expect(inspector.contains("Queue Name")).toBeFalse();
+      // The digest rows come from the API, so the table is only rendered once
+      // the data arrives - during initial load the card shows skeletons.
+      expect(inspector.contains("Distribution Channels")).toBeFalse();
 
-      // Table column headers are part of the table markup.
       const dashSrc = fs.readFileSync(
         path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
         "utf8",
       );
-      for (const column of [
-        "Queue Name",
-        "Description",
-        "Waiting",
-        "Active",
-        "Completed",
-        "Failed",
-        "Health Status",
-      ]) {
+      for (const column of ["Edition", "Audience", "Audio", "Distribution Channels", "Status"]) {
         expect(dashSrc.includes(`>${column}</TableHead>`)).toBeTrue();
       }
     });
@@ -672,7 +652,7 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
         "utf8",
       );
 
-      // BullMQ table loading branch renders 4 skeletons
+      // Recent Pipeline Runs table loading branch renders 4 skeletons
       expect(dashSrc.includes("{isLoading ? (")).toBeTrue();
       expect(
         dashSrc.includes(
@@ -693,23 +673,21 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       expect(dashSrc.includes('<RefreshCw className="h-3.5 w-3.5" />')).toBeTrue();
     });
 
-    test("5.3 Empty state fallbacks: renders EmptyState when queue list or user list is empty", () => {
+    test("5.3 Empty state fallbacks: renders EmptyState when digest list or user list is empty", () => {
       const dashSrc = fs.readFileSync(
         path.join(APPS_PATH, "admin/src/app/(app)/dashboard/page.tsx"),
         "utf8",
       );
 
-      // BullMQ EmptyState branch
-      expect(dashSrc.includes("queues.length === 0 ? (")).toBeTrue();
-      expect(dashSrc.includes('title="No Queue Metrics Available"')).toBeTrue();
+      expect(dashSrc.includes("recentDigests.length === 0 ? (")).toBeTrue();
+      expect(dashSrc.includes('title="No Pipeline Runs Recorded"')).toBeTrue();
       expect(
         dashSrc.includes(
-          'description="The background queue broker returned no worker pool metrics."',
+          'description="No daily editions have been generated in the platform database yet."',
         ),
       ).toBeTrue();
       expect(dashSrc.includes("Retry Connection")).toBeTrue();
 
-      // Recent users EmptyState branch
       expect(dashSrc.includes("recentUsers.length === 0 ? (")).toBeTrue();
       expect(dashSrc.includes('title="No Recent Signups"')).toBeTrue();
       expect(
@@ -719,25 +697,17 @@ describe("Challenger M5: Admin App Revamp Shell, Navigation & Dashboard Empirica
       ).toBeTrue();
     });
 
-    test("5.4 Badge variant logic oracle for BullMQ queue rows", () => {
-      // Formulate the badge computation oracle directly matching DashboardPage
-      const getWaitingBadgeVariant = (waiting: number) => (waiting > 0 ? "warning" : "secondary");
-      const getFailedBadgeVariant = (failed: number) => (failed > 0 ? "destructive" : null);
-      const getStatusBadgeVariant = (status: string) =>
-        status === "Active" ? "success" : "secondary";
+    test("5.4 Badge variant logic oracle for infrastructure and pipeline status", () => {
+      const getInfraVariant = (ok: boolean | null) =>
+        ok === null ? "outline" : ok ? "success" : "destructive";
+      const getDigestStatusVariant = (status: string) =>
+        status === "delivered" ? "success" : "warning";
 
-      // Verify oracle outputs for all possible states
-      expect(getWaitingBadgeVariant(0)).toBe("secondary");
-      expect(getWaitingBadgeVariant(1)).toBe("warning");
-      expect(getWaitingBadgeVariant(42)).toBe("warning");
-
-      expect(getFailedBadgeVariant(0)).toBeNull();
-      expect(getFailedBadgeVariant(1)).toBe("destructive");
-      expect(getFailedBadgeVariant(10)).toBe("destructive");
-
-      expect(getStatusBadgeVariant("Active")).toBe("success");
-      expect(getStatusBadgeVariant("Idle")).toBe("secondary");
-      expect(getStatusBadgeVariant("Degraded")).toBe("secondary");
+      expect(getInfraVariant(null)).toBe("outline");
+      expect(getInfraVariant(true)).toBe("success");
+      expect(getInfraVariant(false)).toBe("destructive");
+      expect(getDigestStatusVariant("delivered")).toBe("success");
+      expect(getDigestStatusVariant("generated")).toBe("warning");
     });
   });
 

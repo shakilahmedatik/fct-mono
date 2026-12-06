@@ -1,9 +1,17 @@
 import { zValidator } from "@hono/zod-validator";
 import { db, recordAuditLog, schema } from "@repo/db";
+import {
+  getAIProviderStatuses,
+  getAISettings,
+  getAudioProviderStatuses,
+  getAudioSettings,
+} from "@repo/pipeline";
 import { ROLES, type Role } from "@repo/shared-types/permissions";
 import { and, count, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
+import { isDirectQueueMode } from "../../lib/queue-client";
+import { redis } from "../../lib/redis";
 import { authGuard } from "../../middleware/auth-guard";
 import { logger } from "../../middleware/logger";
 import { requireBackOffice, requirePermission } from "../../middleware/role-guard";
@@ -649,4 +657,102 @@ export const adminRouter = new Hono<AppBindings>()
     ]);
 
     return c.json({ logs, total: total[0]?.value ?? 0, limit, offset });
+  })
+  .get("/infrastructure", requirePermission({ dashboard: ["read"] }), async (c) => {
+    const withTimeout = async <T>(op: Promise<T>, fallback: T): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          op,
+          new Promise<T>((resolve) => {
+            timer = setTimeout(() => resolve(fallback), 2000);
+          }),
+        ]);
+      } catch {
+        return fallback;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    const [postgresOk, redisOk, aiSettings, audioSettings] = await Promise.all([
+      withTimeout(
+        (async () => {
+          await db.$client`SELECT 1`;
+          return true;
+        })(),
+        false,
+      ),
+      withTimeout(
+        (async () => {
+          if (redis.status === "wait") {
+            await redis.connect();
+          }
+          if (redis.status !== "ready") return false;
+          await redis.ping();
+          return true;
+        })(),
+        false,
+      ),
+      getAISettings(),
+      getAudioSettings(),
+    ]);
+
+    const dbHost = (process.env.DATABASE_URL || "").toLowerCase();
+    const isNeon = dbHost.includes("neon.tech");
+
+    const redisUrl = (process.env.REDIS_URL || "").toLowerCase();
+    const isUpstash = redisUrl.includes("upstash.io");
+
+    const storageEndpoint = (process.env.STORAGE_ENDPOINT || "").toLowerCase();
+    const isR2 = storageEndpoint.includes("r2.cloudflarestorage.com");
+    const storageConfigured = Boolean(
+      process.env.STORAGE_ENDPOINT &&
+        process.env.STORAGE_ACCESS_KEY_ID &&
+        process.env.STORAGE_SECRET_ACCESS_KEY,
+    );
+    const storageBucket = process.env.STORAGE_BUCKET || "first-cup-tech-audio";
+
+    const aiProviders = getAIProviderStatuses(aiSettings);
+    const activeAi = aiProviders.find((p) => p.isActive) ?? aiProviders.find((p) => p.isConfigured);
+    const audioProviders = getAudioProviderStatuses(audioSettings);
+    const activeAudio =
+      audioProviders.find((p) => p.isActive) ?? audioProviders.find((p) => p.isConfigured);
+
+    const queueMode = isDirectQueueMode() ? "direct" : "queue";
+
+    return c.json({
+      queueMode,
+      services: [
+        {
+          id: "postgres",
+          name: isNeon ? "Neon Postgres" : "PostgreSQL",
+          detail: "pgvector · Primary database",
+          ok: postgresOk,
+          statusLabel: postgresOk ? "Connected" : "Unreachable",
+        },
+        {
+          id: "redis",
+          name: isUpstash ? "Upstash Redis" : "Redis",
+          detail: queueMode === "direct" ? "Cache & rate limiting" : "Queue broker & cache",
+          ok: redisOk,
+          statusLabel: redisOk ? "Connected" : "Unreachable",
+        },
+        {
+          id: "storage",
+          name: isR2 ? "Cloudflare R2" : "S3 Storage",
+          detail: `Bucket: ${storageBucket}`,
+          ok: storageConfigured,
+          statusLabel: storageConfigured ? "Configured" : "Not configured",
+        },
+        {
+          id: "pipeline",
+          name: `${activeAi?.name ?? "DeepSeek"} & ${activeAudio?.name ?? "TTS"}`,
+          detail:
+            queueMode === "direct" ? "GitHub Actions · Direct runner" : "BullMQ background workers",
+          ok: Boolean(activeAi?.isConfigured && activeAudio?.isConfigured),
+          statusLabel: activeAi?.isConfigured ? "Configured" : "Not configured",
+        },
+      ],
+    });
   });
