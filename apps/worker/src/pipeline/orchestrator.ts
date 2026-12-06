@@ -28,6 +28,17 @@ function startOfUtcDay(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
+async function findMasterDigestForDay(dayStart: Date, dayEnd: Date) {
+  return db.query.digests.findFirst({
+    where: and(
+      eq(schema.digests.isMaster, true),
+      gte(schema.digests.digestDate, dayStart),
+      lt(schema.digests.digestDate, dayEnd),
+    ),
+    with: { items: true, audioBrief: true },
+  });
+}
+
 export async function runAutonomousPipeline(options?: PipelineOptions): Promise<PipelineReport> {
   const startedAt = Date.now();
   const errors: string[] = [];
@@ -39,161 +50,185 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
     "🚀 Commencing Global Daily Intelligence Pipeline...",
   );
 
-  // -------------------------------------------------------------------------
-  // Tier 1: Multi-Source Crawling & Signal Ingestion
-  // -------------------------------------------------------------------------
-  const ingestion = await ingestFromSources();
-  const rawSignals = ingestion.signals;
-  const degraded = ingestion.sourceResults.some((result) => result.degraded);
-
-  workerLogger.info({ count: rawSignals.length, degraded }, "Tier 1 complete: signals ingested.");
-
-  if (rawSignals.length === 0) {
-    errors.push("No signals ingested from any source adapter.");
-    return {
-      success: false,
-      itemsIngested: 0,
-      clustersFormed: 0,
-      storiesPersisted: 0,
-      digestItemsCreated: 0,
-      cohortsProcessed: 0,
-      audioJobsEnqueued: 0,
-      deliveryJobsEnqueued: 0,
-      degraded,
-      errors,
-      durationMs: Date.now() - startedAt,
-    };
-  }
-
-  // -------------------------------------------------------------------------
-  // Tier 2: Normalization (0 LLM calls) & Vector Clustering
-  // -------------------------------------------------------------------------
-  const normalizedSignals = await normalizeSignals(rawSignals, now);
-  workerLogger.info({ count: normalizedSignals.length }, "Signals normalized and scored.");
-
-  const clusteredStories = await clusterAndPersistStories(normalizedSignals);
-  workerLogger.info(
-    { clustersCount: clusteredStories.length },
-    "Tier 2 complete: clustered into canonical stories.",
-  );
-
-  if (clusteredStories.length === 0) {
-    errors.push("Failed to form any story clusters from normalized signals.");
-    return {
-      success: false,
-      itemsIngested: rawSignals.length,
-      clustersFormed: 0,
-      storiesPersisted: 0,
-      digestItemsCreated: 0,
-      cohortsProcessed: 0,
-      audioJobsEnqueued: 0,
-      deliveryJobsEnqueued: 0,
-      degraded,
-      errors,
-      durationMs: Date.now() - startedAt,
-    };
-  }
-
-  // -------------------------------------------------------------------------
-  // Tier 3: 2-Stage Editorial Selection, Script & Master Digest Persistence
-  // -------------------------------------------------------------------------
-  const masterLimit = options?.limit || 6;
-  const whyItMattersCache = new Map<string, string>();
-  const masterStories = await rankAndSelectStories(clusteredStories, masterLimit, {
-    whyItMattersCache,
-  });
-  const formattedDateStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-  // Idempotency: exactly one global master edition per UTC day.
   const dayStart = startOfUtcDay(now);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-  const existingMasterDigest = await db.query.digests.findFirst({
-    where: and(
-      eq(schema.digests.isMaster, true),
-      gte(schema.digests.digestDate, dayStart),
-      lt(schema.digests.digestDate, dayEnd),
-    ),
-    with: { items: true, audioBrief: true },
-  });
 
-  const masterDigestId = existingMasterDigest?.id ?? crypto.randomUUID();
+  let existingMasterDigest = await findMasterDigestForDay(dayStart, dayEnd);
+
+  const existingBlogPost = existingMasterDigest
+    ? await db.query.blogPosts.findFirst({
+        where: and(
+          gte(schema.blogPosts.digestDate, dayStart),
+          lt(schema.blogPosts.digestDate, dayEnd),
+        ),
+        columns: { slug: true },
+      })
+    : undefined;
+
+  let masterDigestId = existingMasterDigest?.id ?? crypto.randomUUID();
   let digestItemsCreated = existingMasterDigest?.items.length ?? 0;
   let masterAudioScript = existingMasterDigest?.audioBrief?.script ?? "";
-  let masterDigestAlreadyExisted = Boolean(existingMasterDigest);
+  let blogPostSlug = existingBlogPost?.slug;
+  let itemsIngested = 0;
+  let clustersFormed = 0;
+  let degraded = Boolean(existingMasterDigest?.degraded);
+  let masterStories: Awaited<ReturnType<typeof rankAndSelectStories>> = [];
 
-  if (!existingMasterDigest) {
-    const generatedScript = await generateDailyAudioScript(masterStories, now);
-    masterAudioScript = generatedScript.script;
+  if (existingMasterDigest && existingBlogPost) {
+    workerLogger.info(
+      { masterDigestId, blogPostSlug, digestDate: dayStart.toISOString() },
+      "Master digest and blog post already exist for this UTC day — skipping crawl/clustering/LLM stages",
+    );
+  } else {
+    // -------------------------------------------------------------------------
+    // Tier 1: Multi-Source Crawling & Signal Ingestion
+    // -------------------------------------------------------------------------
+    const ingestion = await ingestFromSources();
+    const rawSignals = ingestion.signals;
+    itemsIngested = rawSignals.length;
+    degraded = ingestion.sourceResults.some((result) => result.degraded);
 
-    await db.transaction(async (tx) => {
-      const inserted = await tx
-        .insert(schema.digests)
-        .values({
-          id: masterDigestId,
-          userId: null,
-          digestType: "daily_audio",
-          status: "generated",
-          title: `Daily Tech Briefing — ${formattedDateStr}`,
-          digestDate: now,
-          generatedAt: new Date(),
-          isMaster: true,
-          degraded,
-        })
-        .onConflictDoNothing()
-        .returning({ id: schema.digests.id });
+    workerLogger.info({ count: rawSignals.length, degraded }, "Tier 1 complete: signals ingested.");
 
-      if (inserted.length === 0) {
-        masterDigestAlreadyExisted = true;
-        return;
-      }
+    if (rawSignals.length === 0) {
+      errors.push("No signals ingested from any source adapter.");
+      return {
+        success: false,
+        itemsIngested: 0,
+        clustersFormed: 0,
+        storiesPersisted: 0,
+        digestItemsCreated: 0,
+        cohortsProcessed: 0,
+        audioJobsEnqueued: 0,
+        deliveryJobsEnqueued: 0,
+        degraded,
+        errors,
+        durationMs: Date.now() - startedAt,
+      };
+    }
 
-      if (masterStories.length > 0) {
-        await tx.insert(schema.digestItems).values(
-          masterStories.map((item) => {
-            const topSig = item.story.signals[0];
-            return {
-              id: crypto.randomUUID(),
-              digestId: masterDigestId,
-              storyId: item.story.id,
-              title: item.story.canonicalTitle,
-              url: topSig?.url || "https://firstcup.tech",
-              source: item.story.dominantSource,
-              summary: topSig?.summary || "Curated technology briefing.",
-              whyItMatters: item.whyItMatters,
-              rankScore: item.rankScore,
-              position: item.position,
-              topics: item.story.topics,
-              publishedAt: topSig?.publishedAt || now,
-            };
-          }),
-        );
-        digestItemsCreated = masterStories.length;
-      }
+    // -------------------------------------------------------------------------
+    // Tier 2: Normalization (0 LLM calls) & Vector Clustering
+    // -------------------------------------------------------------------------
+    const normalizedSignals = await normalizeSignals(rawSignals, now);
+    workerLogger.info({ count: normalizedSignals.length }, "Signals normalized and scored.");
 
-      await tx.insert(schema.audioBriefs).values({
-        id: crypto.randomUUID(),
-        digestId: masterDigestId,
-        status: "pending",
-        script: generatedScript.script,
-        audioUrl: null,
-        durationSec: generatedScript.durationSec,
-        provider: "deepgram",
-        deliveryChannel: null,
-        deliveryStatus: "pending",
-      });
+    const clusteredStories = await clusterAndPersistStories(normalizedSignals);
+    clustersFormed = clusteredStories.length;
+    workerLogger.info(
+      { clustersCount: clusteredStories.length },
+      "Tier 2 complete: clustered into canonical stories.",
+    );
+
+    if (clusteredStories.length === 0) {
+      errors.push("Failed to form any story clusters from normalized signals.");
+      return {
+        success: false,
+        itemsIngested: rawSignals.length,
+        clustersFormed: 0,
+        storiesPersisted: 0,
+        digestItemsCreated: 0,
+        cohortsProcessed: 0,
+        audioJobsEnqueued: 0,
+        deliveryJobsEnqueued: 0,
+        degraded,
+        errors,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // Tier 3: 2-Stage Editorial Selection, Script & Master Digest Persistence
+    // -------------------------------------------------------------------------
+    const masterLimit = options?.limit || 6;
+    const whyItMattersCache = new Map<string, string>();
+    masterStories = await rankAndSelectStories(clusteredStories, masterLimit, {
+      whyItMattersCache,
     });
+    const formattedDateStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-    if (masterDigestAlreadyExisted) {
+    // Re-check idempotency after Tier 1-3 in case a concurrent run finished first.
+    existingMasterDigest = await findMasterDigestForDay(dayStart, dayEnd);
+
+    masterDigestId = existingMasterDigest?.id ?? crypto.randomUUID();
+    digestItemsCreated = existingMasterDigest?.items.length ?? 0;
+    masterAudioScript = existingMasterDigest?.audioBrief?.script ?? "";
+    let masterDigestAlreadyExisted = Boolean(existingMasterDigest);
+
+    if (!existingMasterDigest) {
+      const generatedScript = await generateDailyAudioScript(masterStories, now);
+      masterAudioScript = generatedScript.script;
+
+      await db.transaction(async (tx) => {
+        const inserted = await tx
+          .insert(schema.digests)
+          .values({
+            id: masterDigestId,
+            userId: null,
+            digestType: "daily_audio",
+            status: "generated",
+            title: `Daily Tech Briefing — ${formattedDateStr}`,
+            digestDate: now,
+            generatedAt: new Date(),
+            isMaster: true,
+            degraded,
+          })
+          .onConflictDoNothing()
+          .returning({ id: schema.digests.id });
+
+        if (inserted.length === 0) {
+          masterDigestAlreadyExisted = true;
+          return;
+        }
+
+        if (masterStories.length > 0) {
+          await tx.insert(schema.digestItems).values(
+            masterStories.map((item) => {
+              const topSig = item.story.signals[0];
+              return {
+                id: crypto.randomUUID(),
+                digestId: masterDigestId,
+                storyId: item.story.id,
+                title: item.story.canonicalTitle,
+                url: topSig?.url || "https://firstcup.tech",
+                source: item.story.dominantSource,
+                summary: topSig?.summary || "Curated technology briefing.",
+                whyItMatters: item.whyItMatters,
+                rankScore: item.rankScore,
+                position: item.position,
+                topics: item.story.topics,
+                publishedAt: topSig?.publishedAt || now,
+              };
+            }),
+          );
+          digestItemsCreated = masterStories.length;
+        }
+
+        await tx.insert(schema.audioBriefs).values({
+          id: crypto.randomUUID(),
+          digestId: masterDigestId,
+          status: "pending",
+          script: generatedScript.script,
+          audioUrl: null,
+          durationSec: generatedScript.durationSec,
+          provider: "deepgram",
+          deliveryChannel: null,
+          deliveryStatus: "pending",
+        });
+      });
+
+      if (masterDigestAlreadyExisted) {
+        workerLogger.info(
+          { masterDigestId, digestDate: dayStart.toISOString() },
+          "Master digest for this date already exists — skipping insert",
+        );
+      }
+    } else {
       workerLogger.info(
         { masterDigestId, digestDate: dayStart.toISOString() },
-        "Master digest for this date already exists — skipping insert",
+        "Master digest for this date already exists — reusing it",
       );
     }
-  } else {
-    workerLogger.info(
-      { masterDigestId, digestDate: dayStart.toISOString() },
-      "Master digest for this date already exists — reusing it",
-    );
   }
 
   // -------------------------------------------------------------------------
@@ -202,8 +237,9 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
   let audioJobsEnqueued = 0;
   let audioDegraded = degraded;
 
+  const existingReady = existingMasterDigest?.audioBrief?.status === "ready";
+
   if (mode === "direct") {
-    const existingReady = existingMasterDigest?.audioBrief?.status === "ready";
     if (!existingReady && masterAudioScript.trim().length > 0) {
       try {
         await synthesizeAudioWithFailover(masterAudioScript, masterDigestId);
@@ -225,17 +261,18 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
         );
       }
     }
-  } else if (await enqueueAudioJob({ digestId: masterDigestId })) {
+  } else if (!existingReady && (await enqueueAudioJob({ digestId: masterDigestId }))) {
     audioJobsEnqueued += 1;
   }
 
-  let blogPostSlug: string | undefined;
-  try {
-    blogPostSlug = await generateAndPersistBlogPost(masterStories, now);
-  } catch (err: unknown) {
-    const msg = `Blog generation error: ${err instanceof Error ? err.message : String(err)}`;
-    workerLogger.error(msg);
-    errors.push(msg);
+  if (!blogPostSlug) {
+    try {
+      blogPostSlug = await generateAndPersistBlogPost(masterStories, now);
+    } catch (err: unknown) {
+      const msg = `Blog generation error: ${err instanceof Error ? err.message : String(err)}`;
+      workerLogger.error(msg);
+      errors.push(msg);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -326,8 +363,8 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
     {
       masterDigestId,
       blogPostSlug,
-      itemsIngested: rawSignals.length,
-      clusters: clusteredStories.length,
+      itemsIngested,
+      clusters: clustersFormed,
       subscribersEligible: cohortsProcessed,
       audioJobsEnqueued,
       deliveryJobsEnqueued,
@@ -345,9 +382,9 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
     success,
     masterDigestId,
     blogPostSlug,
-    itemsIngested: rawSignals.length,
-    clustersFormed: clusteredStories.length,
-    storiesPersisted: clusteredStories.length,
+    itemsIngested,
+    clustersFormed,
+    storiesPersisted: clustersFormed,
     digestItemsCreated,
     cohortsProcessed,
     audioJobsEnqueued,
