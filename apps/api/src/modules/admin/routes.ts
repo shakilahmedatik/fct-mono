@@ -675,7 +675,9 @@ export const adminRouter = new Hono<AppBindings>()
       }
     };
 
-    const [postgresOk, redisOk, aiSettings, audioSettings] = await Promise.all([
+    const queueMode = isDirectQueueMode() ? "direct" : "queue";
+
+    const [postgresOk, redisOk, aiSettings, audioSettings, latestMaster] = await Promise.all([
       withTimeout(
         (async () => {
           await db.$client`SELECT 1`;
@@ -696,6 +698,28 @@ export const adminRouter = new Hono<AppBindings>()
       ),
       getAISettings(),
       getAudioSettings(),
+      queueMode === "direct"
+        ? withTimeout(
+            db.query.digests.findFirst({
+              where: eq(schema.digests.isMaster, true),
+              orderBy: [desc(schema.digests.digestDate)],
+              columns: {
+                id: true,
+                digestDate: true,
+                status: true,
+              },
+              with: {
+                audioBrief: {
+                  columns: {
+                    provider: true,
+                    status: true,
+                  },
+                },
+              },
+            }),
+            null,
+          )
+        : Promise.resolve(null),
     ]);
 
     const dbHost = (process.env.DATABASE_URL || "").toLowerCase();
@@ -719,7 +743,36 @@ export const adminRouter = new Hono<AppBindings>()
     const activeAudio =
       audioProviders.find((p) => p.isActive) ?? audioProviders.find((p) => p.isConfigured);
 
-    const queueMode = isDirectQueueMode() ? "direct" : "queue";
+    const PIPELINE_FRESHNESS_MS = 30 * 60 * 60 * 1000;
+    const isDirectFresh = Boolean(
+      latestMaster &&
+        Date.now() - new Date(latestMaster.digestDate).getTime() <= PIPELINE_FRESHNESS_MS,
+    );
+    const directRunDate = latestMaster
+      ? new Date(latestMaster.digestDate).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+        })
+      : null;
+
+    const pipelineNode =
+      queueMode === "direct"
+        ? {
+            id: "pipeline",
+            name: "Daily Pipeline (Actions)",
+            detail: directRunDate
+              ? `Last run: ${directRunDate} · ${activeAi?.activeModel ?? "deepseek-flash"}`
+              : "GitHub Actions · Direct runner",
+            ok: isDirectFresh,
+            statusLabel: !latestMaster ? "No runs yet" : isDirectFresh ? "Active" : "Stale",
+          }
+        : {
+            id: "pipeline",
+            name: `${activeAi?.name ?? "DeepSeek"} & ${activeAudio?.name ?? "TTS"}`,
+            detail: "BullMQ background workers",
+            ok: Boolean(activeAi?.isConfigured && activeAudio?.isConfigured),
+            statusLabel: activeAi?.isConfigured ? "Configured" : "Not configured",
+          };
 
     return c.json({
       queueMode,
@@ -745,14 +798,7 @@ export const adminRouter = new Hono<AppBindings>()
           ok: storageConfigured,
           statusLabel: storageConfigured ? "Configured" : "Not configured",
         },
-        {
-          id: "pipeline",
-          name: `${activeAi?.name ?? "DeepSeek"} & ${activeAudio?.name ?? "TTS"}`,
-          detail:
-            queueMode === "direct" ? "GitHub Actions · Direct runner" : "BullMQ background workers",
-          ok: Boolean(activeAi?.isConfigured && activeAudio?.isConfigured),
-          statusLabel: activeAi?.isConfigured ? "Configured" : "Not configured",
-        },
+        pipelineNode,
       ],
     });
   });
