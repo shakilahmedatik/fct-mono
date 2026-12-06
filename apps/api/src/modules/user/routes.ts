@@ -1,4 +1,5 @@
 import { zValidator } from "@hono/zod-validator";
+import { recordAuditLog } from "@repo/db";
 import { updateProfileSchema, userPreferenceSchema } from "@repo/shared-types/validators";
 import { Hono } from "hono";
 import { buildTelegramDeepLink, issueTelegramLinkToken } from "../../lib/telegram";
@@ -56,6 +57,22 @@ export const userRouter = new Hono<AppBindings>()
     const user = c.get("user");
     const data = c.req.valid("json");
     const preferences = await userService.updatePreferences(user.id, data);
+    await recordAuditLog({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      category: "user",
+      action: "user.preferences_updated",
+      targetType: "user",
+      targetId: user.id,
+      summary: `${user.email} updated delivery preferences (Telegram: ${data.channelEnabled ? "on" : "off"}, Email digest: ${data.emailDigest ? "on" : "off"})`,
+      metadata: {
+        channelEnabled: data.channelEnabled,
+        emailDigest: data.emailDigest,
+        audioEnabled: data.audioEnabled,
+        topics: data.topics,
+      },
+    });
     return c.json({ preferences });
   })
   // Mint a signed, expiring Telegram deep link. The webhook no longer accepts

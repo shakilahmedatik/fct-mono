@@ -9,6 +9,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { newsletterSubscribers } from "./content";
 import { audioStatusEnum, digestStatusEnum } from "./enums";
 import { stories } from "./stories";
 import { users } from "./users";
@@ -108,9 +109,11 @@ export const deliveryAttempts = pgTable(
     digestId: text("digest_id")
       .notNull()
       .references(() => digests.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    subscriberId: text("subscriber_id").references(() => newsletterSubscribers.id, {
+      onDelete: "cascade",
+    }),
+    recipientEmail: text("recipient_email"),
     channel: text("channel").notNull(),
     status: text("status").default("pending").notNull(),
     messageId: text("message_id"),
@@ -125,7 +128,15 @@ export const deliveryAttempts = pgTable(
       table.userId,
       table.channel,
     ),
+    uniqueIndex("delivery_attempt_digest_subscriber_channel_idx").on(
+      table.digestId,
+      table.subscriberId,
+      table.channel,
+    ),
+    index("delivery_attempt_digest_id_idx").on(table.digestId),
     index("delivery_attempt_user_id_idx").on(table.userId),
+    index("delivery_attempt_subscriber_id_idx").on(table.subscriberId),
     index("delivery_attempt_status_idx").on(table.status),
+    index("delivery_attempt_created_at_idx").on(table.createdAt),
   ],
 );

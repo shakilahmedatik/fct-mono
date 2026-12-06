@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
-import { db, schema } from "@repo/db";
+import { db, recordAuditLog, schema } from "@repo/db";
 import { ROLES, type Role } from "@repo/shared-types/permissions";
-import { and, count, desc, eq, ilike, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { authGuard } from "../../middleware/auth-guard";
@@ -54,6 +54,22 @@ const adminSubscribersQuerySchema = z.object({
   status: z.enum(["active", "unsubscribed"]).optional(),
 });
 
+const adminDeliveriesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  channel: z.enum(["telegram", "email"]).optional(),
+  status: z.enum(["sent", "failed", "skipped"]).optional(),
+  digestId: z.string().trim().min(1).max(200).optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+});
+
+const adminAuditLogsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  category: z.enum(["admin", "user", "pipeline", "delivery", "newsletter"]).optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+});
+
 export const adminRouter = new Hono<AppBindings>()
   .use("*", authGuard)
   // Any back-office role may enter; each route then demands its own permission
@@ -99,7 +115,11 @@ export const adminRouter = new Hono<AppBindings>()
     if (banned !== undefined) conditions.push(eq(schema.users.banned, banned));
     if (q) {
       conditions.push(
-        or(ilike(schema.users.name, `%${q}%`), ilike(schema.users.email, `%${q}%`)) as SQL,
+        or(
+          ilike(schema.users.name, `%${q}%`),
+          ilike(schema.users.email, `%${q}%`),
+          ilike(schema.users.telegramUsername, `%${q}%`),
+        ) as SQL,
       );
     }
 
@@ -119,7 +139,18 @@ export const adminRouter = new Hono<AppBindings>()
           plan: true,
           banned: true,
           banReason: true,
+          telegramChatId: true,
+          telegramUsername: true,
+          preferredDeliveryChannel: true,
           createdAt: true,
+        },
+        with: {
+          preference: {
+            columns: {
+              channelEnabled: true,
+              emailDigest: true,
+            },
+          },
         },
       }),
       db.select({ value: count() }).from(schema.users).where(where),
@@ -168,6 +199,21 @@ export const adminRouter = new Hono<AppBindings>()
         }
       }
 
+      const actor = c.get("user");
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        category: "admin",
+        action: updated.banned ? "admin.user_banned" : "admin.user_unbanned",
+        targetType: "user",
+        targetId: updated.id,
+        summary: updated.banned
+          ? `Suspended user ${updated.email}${banReason ? ` (${banReason})` : ""}`
+          : `Restored access for user ${updated.email}`,
+        metadata: { banReason: banReason ?? null },
+      });
+
       return c.json({ user: updated });
     },
   )
@@ -215,6 +261,18 @@ export const adminRouter = new Hono<AppBindings>()
             "Failed to revoke sessions after role change",
           );
         }
+
+        await recordAuditLog({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          category: "admin",
+          action: "admin.user_role_updated",
+          targetType: "user",
+          targetId: updated.id,
+          summary: `Changed role for ${updated.email} from ${existing.role} to ${role}`,
+          metadata: { previousRole: existing.role, newRole: role },
+        });
       }
 
       return c.json({ user: updated });
@@ -250,7 +308,75 @@ export const adminRouter = new Hono<AppBindings>()
       db.select({ value: count() }).from(schema.digests),
     ]);
 
-    return c.json({ digests, total: total[0]?.value ?? 0, limit, offset });
+    const digestIds = digests.map((d) => d.id);
+    const attemptRows =
+      digestIds.length > 0
+        ? await db
+            .select({
+              digestId: schema.deliveryAttempts.digestId,
+              channel: schema.deliveryAttempts.channel,
+              status: schema.deliveryAttempts.status,
+            })
+            .from(schema.deliveryAttempts)
+            .where(inArray(schema.deliveryAttempts.digestId, digestIds))
+        : [];
+
+    const summaryByDigest = new Map<
+      string,
+      {
+        channels: Map<string, { channel: string; sent: number; failed: number; skipped: number }>;
+        totalSent: number;
+        totalFailed: number;
+        totalSkipped: number;
+      }
+    >();
+
+    for (const row of attemptRows) {
+      let digestAgg = summaryByDigest.get(row.digestId);
+      if (!digestAgg) {
+        digestAgg = { channels: new Map(), totalSent: 0, totalFailed: 0, totalSkipped: 0 };
+        summaryByDigest.set(row.digestId, digestAgg);
+      }
+      let channelAgg = digestAgg.channels.get(row.channel);
+      if (!channelAgg) {
+        channelAgg = { channel: row.channel, sent: 0, failed: 0, skipped: 0 };
+        digestAgg.channels.set(row.channel, channelAgg);
+      }
+      if (row.status === "sent") {
+        channelAgg.sent += 1;
+        digestAgg.totalSent += 1;
+      } else if (row.status === "failed") {
+        channelAgg.failed += 1;
+        digestAgg.totalFailed += 1;
+      } else if (row.status === "skipped") {
+        channelAgg.skipped += 1;
+        digestAgg.totalSkipped += 1;
+      }
+    }
+
+    const enrichedDigests = digests.map((d) => {
+      const agg = summaryByDigest.get(d.id);
+      return {
+        ...d,
+        deliverySummary: agg
+          ? {
+              channels: Array.from(agg.channels.values()).sort((a, b) =>
+                a.channel.localeCompare(b.channel),
+              ),
+              totalSent: agg.totalSent,
+              totalFailed: agg.totalFailed,
+              totalSkipped: agg.totalSkipped,
+            }
+          : {
+              channels: [],
+              totalSent: 0,
+              totalFailed: 0,
+              totalSkipped: 0,
+            },
+      };
+    });
+
+    return c.json({ digests: enrichedDigests, total: total[0]?.value ?? 0, limit, offset });
   })
   .get("/contacts", requirePermission({ dashboard: ["read"] }), async (c) => {
     const query = adminContactsQuerySchema.safeParse({
@@ -290,11 +416,23 @@ export const adminRouter = new Hono<AppBindings>()
     const [deleted] = await db
       .delete(schema.contactMessages)
       .where(eq(schema.contactMessages.id, id))
-      .returning({ id: schema.contactMessages.id });
+      .returning({ id: schema.contactMessages.id, email: schema.contactMessages.email });
 
     if (!deleted) {
       return c.json({ error: "Contact message not found" }, 404);
     }
+
+    const actor = c.get("user");
+    await recordAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      category: "admin",
+      action: "admin.contact_deleted",
+      targetType: "contact",
+      targetId: deleted.id,
+      summary: `Deleted contact inquiry from ${deleted.email}`,
+    });
 
     return c.json({ deleted: true, id: deleted.id });
   })
@@ -334,4 +472,181 @@ export const adminRouter = new Hono<AppBindings>()
     ]);
 
     return c.json({ subscribers, total: total[0]?.value ?? 0, limit, offset });
+  })
+  .get("/deliveries", requirePermission({ digest: ["read"] }), async (c) => {
+    const query = adminDeliveriesQuerySchema.safeParse({
+      limit: c.req.query("limit") ?? 50,
+      offset: c.req.query("offset") ?? 0,
+      channel: c.req.query("channel") ?? undefined,
+      status: c.req.query("status") ?? undefined,
+      digestId: c.req.query("digestId") ?? undefined,
+      q: c.req.query("q") ?? undefined,
+    });
+
+    if (!query.success) {
+      return c.json({ error: "Invalid query parameters" }, 400);
+    }
+
+    const { limit, offset, channel, status, digestId, q } = query.data;
+    const conditions: SQL[] = [];
+    if (channel) conditions.push(eq(schema.deliveryAttempts.channel, channel));
+    if (status) conditions.push(eq(schema.deliveryAttempts.status, status));
+    if (digestId) conditions.push(eq(schema.deliveryAttempts.digestId, digestId));
+
+    if (q) {
+      const [matchingUsers, matchingDigests] = await Promise.all([
+        db
+          .select({ id: schema.users.id })
+          .from(schema.users)
+          .where(
+            or(
+              ilike(schema.users.name, `%${q}%`),
+              ilike(schema.users.email, `%${q}%`),
+              ilike(schema.users.telegramUsername, `%${q}%`),
+              ilike(schema.users.telegramChatId, `%${q}%`),
+            ),
+          )
+          .limit(200),
+        db
+          .select({ id: schema.digests.id })
+          .from(schema.digests)
+          .where(ilike(schema.digests.title, `%${q}%`))
+          .limit(100),
+      ]);
+
+      const searchClauses: SQL[] = [
+        ilike(schema.deliveryAttempts.recipientEmail, `%${q}%`),
+        ilike(schema.deliveryAttempts.messageId, `%${q}%`),
+        ilike(schema.deliveryAttempts.errorMessage, `%${q}%`),
+      ];
+      if (matchingUsers.length > 0) {
+        searchClauses.push(
+          inArray(
+            schema.deliveryAttempts.userId,
+            matchingUsers.map((u) => u.id),
+          ),
+        );
+      }
+      if (matchingDigests.length > 0) {
+        searchClauses.push(
+          inArray(
+            schema.deliveryAttempts.digestId,
+            matchingDigests.map((d) => d.id),
+          ),
+        );
+      }
+      conditions.push(or(...searchClauses) as SQL);
+    }
+
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [attempts, total] = await Promise.all([
+      db.query.deliveryAttempts.findMany({
+        where,
+        orderBy: [desc(schema.deliveryAttempts.createdAt)],
+        limit,
+        offset,
+        with: {
+          digest: {
+            columns: {
+              id: true,
+              title: true,
+              digestDate: true,
+            },
+          },
+          user: {
+            columns: {
+              id: true,
+              name: true,
+              email: true,
+              telegramUsername: true,
+              telegramChatId: true,
+            },
+          },
+          subscriber: {
+            columns: {
+              id: true,
+              email: true,
+              status: true,
+            },
+          },
+        },
+      }),
+      db.select({ value: count() }).from(schema.deliveryAttempts).where(where),
+    ]);
+
+    const deliveries = attempts.map((attempt) => {
+      const recipientType = attempt.subscriberId ? "subscriber" : "user";
+      const recipientEmail =
+        attempt.recipientEmail ?? attempt.user?.email ?? attempt.subscriber?.email ?? null;
+      const recipientName =
+        attempt.user?.name ?? (attempt.subscriber ? "Newsletter Subscriber" : "—");
+      const recipientTarget =
+        attempt.channel === "telegram"
+          ? attempt.user?.telegramUsername
+            ? `@${attempt.user.telegramUsername}`
+            : attempt.user?.telegramChatId || "Telegram"
+          : recipientEmail || "—";
+
+      return {
+        id: attempt.id,
+        digestId: attempt.digestId,
+        digestTitle: attempt.digest?.title ?? "Daily Briefing",
+        digestDate: attempt.digest?.digestDate ?? attempt.createdAt,
+        recipientType,
+        recipientName,
+        recipientEmail,
+        recipientTarget,
+        telegramUsername: attempt.user?.telegramUsername ?? null,
+        telegramChatId: attempt.user?.telegramChatId ?? null,
+        channel: attempt.channel,
+        status: attempt.status,
+        messageId: attempt.messageId,
+        errorMessage: attempt.errorMessage,
+        deliveredAt: attempt.deliveredAt,
+        createdAt: attempt.createdAt,
+      };
+    });
+
+    return c.json({ deliveries, total: total[0]?.value ?? 0, limit, offset });
+  })
+  .get("/audit-logs", requirePermission({ dashboard: ["read"] }), async (c) => {
+    const query = adminAuditLogsQuerySchema.safeParse({
+      limit: c.req.query("limit") ?? 50,
+      offset: c.req.query("offset") ?? 0,
+      category: c.req.query("category") ?? undefined,
+      q: c.req.query("q") ?? undefined,
+    });
+
+    if (!query.success) {
+      return c.json({ error: "Invalid query parameters" }, 400);
+    }
+
+    const { limit, offset, category, q } = query.data;
+    const conditions: SQL[] = [];
+    if (category) conditions.push(eq(schema.auditLogs.category, category));
+    if (q) {
+      conditions.push(
+        or(
+          ilike(schema.auditLogs.summary, `%${q}%`),
+          ilike(schema.auditLogs.action, `%${q}%`),
+          ilike(schema.auditLogs.actorEmail, `%${q}%`),
+          ilike(schema.auditLogs.targetId, `%${q}%`),
+        ) as SQL,
+      );
+    }
+
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [logs, total] = await Promise.all([
+      db.query.auditLogs.findMany({
+        where,
+        orderBy: [desc(schema.auditLogs.createdAt)],
+        limit,
+        offset,
+      }),
+      db.select({ value: count() }).from(schema.auditLogs).where(where),
+    ]);
+
+    return c.json({ logs, total: total[0]?.value ?? 0, limit, offset });
   });

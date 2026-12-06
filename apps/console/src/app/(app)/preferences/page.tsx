@@ -109,7 +109,7 @@ export default function PreferencesPage() {
   ]);
   const [audioEnabled, setAudioEnabled] = React.useState(true);
   const [playbackSpeed, setPlaybackSpeed] = React.useState("1");
-  const [emailDigest, setEmailDigest] = React.useState(true);
+  const [emailDigest, setEmailDigest] = React.useState(false);
   const [channelEnabled, setChannelEnabled] = React.useState(false);
 
   // Telegram verified profile state
@@ -285,7 +285,7 @@ export default function PreferencesPage() {
     setSelectedTopics(["ai", "systems", "backend", "database"]);
     setAudioEnabled(true);
     setPlaybackSpeed("1");
-    setEmailDigest(true);
+    setEmailDigest(false);
     setSaveStatus("idle");
     setSaveMessage("");
   };
@@ -548,11 +548,11 @@ export default function PreferencesPage() {
           <div className="flex items-center justify-between gap-4 pb-4 border-b border-border/40">
             <div className="space-y-0.5 min-w-0">
               <span className="text-sm font-semibold text-foreground">
-                Daily Morning Briefing Email
+                Daily Morning Briefing Email (Optional)
               </span>
               <p className="text-xs text-muted-foreground">
-                Formatted HTML edition with story highlights and direct audio link sent to your
-                verified email.
+                Off by default for signed-up accounts (Telegram is used by default). Enable this to
+                also receive the formatted HTML edition in your inbox.
               </p>
             </div>
             <Switch

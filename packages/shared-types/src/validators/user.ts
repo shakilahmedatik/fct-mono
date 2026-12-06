@@ -62,7 +62,7 @@ export const userPreferenceSchema = z.object({
   // Playback rate multiplier. Matches the `playback_speed` column, which has a
   // matching CHECK constraint (0.5 - 2.0) in the database.
   playbackSpeed: z.number().min(0.5).max(2).default(1),
-  emailDigest: z.boolean().default(true),
+  emailDigest: z.boolean().default(false),
   emailAlerts: z.boolean().default(true),
 });
 export type UserPreferenceInput = z.infer<typeof userPreferenceSchema>;

@@ -1,5 +1,5 @@
 import { db, schema } from "@repo/db";
-import { enqueueDeliveryJob, resolveDeliveryRoute } from "@repo/pipeline/stages";
+import { enqueueDeliveryJob, resolveDeliveryChannels } from "@repo/pipeline/stages";
 import { type Job, Worker } from "bullmq";
 import { eq } from "drizzle-orm";
 import { synthesizeAudioWithFailover } from "../audio/synthesizer";
@@ -112,14 +112,14 @@ export function createAudioGenerationWorker() {
         });
 
         if (user) {
-          const route = resolveDeliveryRoute({
-            preferredChannel: user.preferredDeliveryChannel,
-            channelEnabled: user.preference?.channelEnabled !== false,
+          const routes = resolveDeliveryChannels({
+            telegramEnabled: user.preference?.channelEnabled !== false,
+            emailDigestEnabled: user.preference?.emailDigest === true,
             hasTelegramChatId: Boolean(user.telegramChatId),
             hasEmail: Boolean(user.email),
           });
 
-          if (route) {
+          for (const route of routes) {
             await enqueueDeliveryJob({ digestId, userId, channel: route.channel });
           }
         }

@@ -60,9 +60,27 @@ describe("Email Delivery Adapter", () => {
       expect(html).toContain("Why it matters:");
       expect(html).toContain("#10b981"); // First Cup emerald brand token
       expect(html).toContain("Listen Now");
+      expect(html).toContain("white-space: nowrap");
+      expect(html).toContain("https://app.firstcup.tech/preferences");
 
       expect(text).toContain("TypeScript 5.8 Beta");
       expect(text).toContain("Listen to your morning audio briefing");
+      expect(text).toContain("https://app.firstcup.tech/preferences");
+    });
+
+    it("renders a one-click unsubscribe link when unsubscribeUrl is provided", () => {
+      const { html, text } = renderEmailTemplate(
+        "Executive Morning Brief",
+        "Good morning,",
+        [],
+        null,
+        undefined,
+        "https://firstcup.tech/unsubscribe?token=tok-123",
+      );
+
+      expect(html).toContain("https://firstcup.tech/unsubscribe?token=tok-123");
+      expect(html).toContain("Unsubscribe from these emails");
+      expect(text).toContain("Unsubscribe: https://firstcup.tech/unsubscribe?token=tok-123");
     });
   });
 });

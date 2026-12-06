@@ -82,6 +82,7 @@ export const userRepository = {
         deliveryHour: data.deliveryHour ?? 7,
         audioEnabled: data.audioEnabled ?? true,
         channelEnabled: data.channelEnabled ?? true,
+        emailDigest: data.emailDigest ?? false,
         ...data,
       })
       .onConflictDoUpdate({

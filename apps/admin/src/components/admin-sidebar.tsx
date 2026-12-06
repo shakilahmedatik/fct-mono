@@ -19,6 +19,7 @@ import {
   Inbox,
   Menu,
   Radio,
+  ScrollText,
   Shield,
   Users,
   X,
@@ -91,6 +92,13 @@ export function AdminSidebar() {
       label: "Leads & Inbox",
       icon: <Inbox className="h-4 w-4" />,
       active: pathname.startsWith("/leads"),
+      permission: { dashboard: ["read"] },
+    },
+    {
+      href: "/audit",
+      label: "Audit Log",
+      icon: <ScrollText className="h-4 w-4" />,
+      active: pathname.startsWith("/audit"),
       permission: { dashboard: ["read"] },
     },
   ];

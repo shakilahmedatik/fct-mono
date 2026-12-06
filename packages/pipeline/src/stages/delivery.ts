@@ -35,12 +35,40 @@ export interface DeliveryRoute {
   reason: string;
 }
 
+export interface UserDeliveryChannelsInput {
+  /** `user.preference.channelEnabled` — Telegram delivery toggle. */
+  telegramEnabled: boolean;
+  /** `user.preference.emailDigest` — explicit opt-in for daily email digest. */
+  emailDigestEnabled: boolean;
+  hasTelegramChatId: boolean;
+  hasEmail: boolean;
+}
+
+/**
+ * Resolve all enabled delivery channels for a signed-up user.
+ *
+ * Signed-up users receive the audio digest via Telegram by default (when
+ * linked and enabled) and only receive the email digest if they explicitly
+ * turned on `emailDigest` in Preferences.
+ */
+export function resolveDeliveryChannels(input: UserDeliveryChannelsInput): DeliveryRoute[] {
+  const routes: DeliveryRoute[] = [];
+
+  if (input.telegramEnabled && input.hasTelegramChatId) {
+    routes.push({ channel: "telegram", reason: "default-telegram" });
+  }
+
+  if (input.emailDigestEnabled && input.hasEmail) {
+    routes.push({ channel: "email", reason: "email-digest-opt-in" });
+  }
+
+  return routes;
+}
+
 /**
  * Decide which channel a briefing must be delivered to.
  *
- * Only the preferred channel is used. There is no WhatsApp adapter, so a
- * WhatsApp preference falls back to email rather than silently delivering
- * nothing.
+ * Kept for backwards-compatible single-channel callers.
  */
 export function resolveDeliveryRoute(input: DeliveryRouteInput): DeliveryRoute | null {
   if (!input.channelEnabled) {

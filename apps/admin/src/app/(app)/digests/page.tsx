@@ -1,12 +1,23 @@
 "use client";
 
 import { createApiClient } from "@repo/api-client";
-import { Alert, AlertDescription, AlertTitle, Button, Card } from "@repo/ui";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@repo/ui";
 import { RefreshCw, Sparkles, X } from "lucide-react";
 import * as React from "react";
+import { DeliveryLogPanel } from "./components/delivery-log-panel";
 import { DigestDetail } from "./components/digest-detail";
 import { DigestQueue } from "./components/digest-queue";
-import { type AdminDigestRow, PAGE_SIZE } from "./types";
+import { type AdminDigestRow, type DigestDeliverySummary, PAGE_SIZE } from "./types";
 
 interface ActionFeedback {
   type: "success" | "info" | "warning" | "destructive";
@@ -22,6 +33,8 @@ export default function AdminDigestsPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [isTriggering, setIsTriggering] = React.useState(false);
+  const [activeTab, setActiveTab] = React.useState<"pipeline" | "deliveries">("pipeline");
+  const [deliveryDigestFilter, setDeliveryDigestFilter] = React.useState<string | null>(null);
 
   // Active selected digest
   const activeDigest = digests.find((d) => d.id === selectedId) ?? digests[0];
@@ -63,6 +76,12 @@ export default function AdminDigestsPage() {
           cohortKey: d.cohortKey ?? null,
           user: d.user ?? null,
           audioBrief: d.audioBrief ?? null,
+          deliverySummary: d.deliverySummary ?? {
+            channels: [],
+            totalSent: 0,
+            totalFailed: 0,
+            totalSkipped: 0,
+          },
         }),
       );
       setDigests(rows);
@@ -191,63 +210,86 @@ export default function AdminDigestsPage() {
         </Alert>
       )}
 
-      {/* 3. Master-Detail Curation Studio (2-Column Layout) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <DigestQueue
-          digests={digests}
-          selectedId={activeDigest?.id ?? null}
-          onSelect={setSelectedId}
-          isLoading={isLoading}
-        />
+      {/* 3. Pipeline Runs & Delivery Log Tabs */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as "pipeline" | "deliveries")}
+      >
+        <TabsList>
+          <TabsTrigger value="pipeline">Pipeline Runs</TabsTrigger>
+          <TabsTrigger value="deliveries">Delivery Log</TabsTrigger>
+        </TabsList>
 
-        {activeDigest ? (
-          <DigestDetail
-            digest={activeDigest}
-            scriptText={scriptText}
-            wordCount={wordCount}
-            estimatedDurationSec={estimatedDurationSec}
-            onScriptChange={(value) => setScriptText(value)}
-            onResetScript={() => setScriptText(activeDigest.audioBrief?.script || "")}
+        <TabsContent value="pipeline" className="space-y-6 mt-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <DigestQueue
+              digests={digests}
+              selectedId={activeDigest?.id ?? null}
+              onSelect={setSelectedId}
+              isLoading={isLoading}
+            />
+
+            {activeDigest ? (
+              <DigestDetail
+                digest={activeDigest}
+                scriptText={scriptText}
+                wordCount={wordCount}
+                estimatedDurationSec={estimatedDurationSec}
+                onScriptChange={(value) => setScriptText(value)}
+                onResetScript={() => setScriptText(activeDigest.audioBrief?.script || "")}
+                onViewDeliveries={(digestId) => {
+                  setDeliveryDigestFilter(digestId);
+                  setActiveTab("deliveries");
+                }}
+              />
+            ) : (
+              <div className="lg:col-span-7">
+                <Card className="p-12 text-center border-border/80 bg-card">
+                  <p className="text-muted-foreground text-sm">
+                    {isLoading ? "Loading digests…" : "Select a digest from the queue to curate."}
+                  </p>
+                </Card>
+              </div>
+            )}
+          </div>
+
+          {/* Pagination */}
+          {total !== null && total > PAGE_SIZE && (
+            <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
+              <span>
+                Showing {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} of {total} digests
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!canPageBack || isLoading}
+                  onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
+                  className="h-8 text-xs cursor-pointer"
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!canPageForward || isLoading}
+                  onClick={() => setOffset((o) => o + PAGE_SIZE)}
+                  className="h-8 text-xs cursor-pointer"
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="deliveries" className="mt-4">
+          <DeliveryLogPanel
+            digestFilterId={deliveryDigestFilter}
+            onClearDigestFilter={() => setDeliveryDigestFilter(null)}
           />
-        ) : (
-          <div className="lg:col-span-7">
-            <Card className="p-12 text-center border-border/80 bg-card">
-              <p className="text-muted-foreground text-sm">
-                {isLoading ? "Loading digests…" : "Select a digest from the queue to curate."}
-              </p>
-            </Card>
-          </div>
-        )}
-      </div>
-
-      {/* Pagination */}
-      {total !== null && total > PAGE_SIZE && (
-        <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
-          <span>
-            Showing {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} of {total} digests
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!canPageBack || isLoading}
-              onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-              className="h-8 text-xs cursor-pointer"
-            >
-              Previous
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!canPageForward || isLoading}
-              onClick={() => setOffset((o) => o + PAGE_SIZE)}
-              className="h-8 text-xs cursor-pointer"
-            >
-              Next
-            </Button>
-          </div>
-        </div>
-      )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -269,4 +311,5 @@ interface AdminDigestRecord {
     provider: string | null;
     deliveryChannel: string | null;
   } | null;
+  deliverySummary?: DigestDeliverySummary;
 }

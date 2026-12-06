@@ -8,6 +8,20 @@ export interface AdminAudioBrief {
   deliveryChannel?: string | null;
 }
 
+export interface DeliveryChannelSummary {
+  channel: string;
+  sent: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface DigestDeliverySummary {
+  channels: DeliveryChannelSummary[];
+  totalSent: number;
+  totalFailed: number;
+  totalSkipped: number;
+}
+
 export interface AdminDigestRow {
   id: string;
   title: string | null;
@@ -20,6 +34,26 @@ export interface AdminDigestRow {
     email: string;
   } | null;
   audioBrief?: AdminAudioBrief | null;
+  deliverySummary?: DigestDeliverySummary;
+}
+
+export interface AdminDeliveryLogRow {
+  id: string;
+  digestId: string;
+  digestTitle: string;
+  digestDate: string;
+  recipientType: "user" | "subscriber" | string;
+  recipientName: string;
+  recipientEmail: string | null;
+  recipientTarget: string;
+  telegramUsername: string | null;
+  telegramChatId: string | null;
+  channel: "telegram" | "email" | string;
+  status: "sent" | "failed" | "skipped" | string;
+  messageId: string | null;
+  errorMessage: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
 }
 
 export const PAGE_SIZE = 25;

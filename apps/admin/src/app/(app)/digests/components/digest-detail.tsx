@@ -20,6 +20,7 @@ export interface DigestDetailProps {
   estimatedDurationSec: number;
   onScriptChange: (value: string) => void;
   onResetScript: () => void;
+  onViewDeliveries?: (digestId: string) => void;
 }
 
 /**
@@ -38,8 +39,10 @@ export function DigestDetail({
   estimatedDurationSec,
   onScriptChange,
   onResetScript,
+  onViewDeliveries,
 }: DigestDetailProps) {
   const hasScript = Boolean(digest.audioBrief?.script);
+  const channels = digest.deliverySummary?.channels ?? [];
 
   return (
     <div className="lg:col-span-7 space-y-6">
@@ -95,9 +98,42 @@ export function DigestDetail({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-muted-foreground">
-            <span>Distribution channel recorded for this brief:</span>
-            <Badge variant="outline">{digest.audioBrief?.deliveryChannel || "Not reported"}</Badge>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>Distribution channels recorded for this brief:</span>
+              {channels.length > 0 ? (
+                channels.map((ch) => (
+                  <Badge
+                    key={ch.channel}
+                    variant={ch.sent > 0 ? "success" : ch.failed > 0 ? "destructive" : "outline"}
+                    className="gap-1 capitalize"
+                  >
+                    <span>{ch.channel}</span>
+                    <span>&middot;</span>
+                    <span>
+                      {ch.sent} sent
+                      {ch.failed > 0 ? `, ${ch.failed} failed` : ""}
+                      {ch.skipped > 0 ? `, ${ch.skipped} skipped` : ""}
+                    </span>
+                  </Badge>
+                ))
+              ) : digest.audioBrief?.deliveryChannel ? (
+                <Badge variant="outline">{digest.audioBrief.deliveryChannel}</Badge>
+              ) : (
+                <Badge variant="outline">No deliveries recorded</Badge>
+              )}
+            </div>
+
+            {onViewDeliveries && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onViewDeliveries(digest.id)}
+                className="h-7 px-2 text-xs text-accent cursor-pointer"
+              >
+                View Delivery Log &rarr;
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>

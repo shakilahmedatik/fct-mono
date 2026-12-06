@@ -1,4 +1,5 @@
 import { relations } from "drizzle-orm";
+import { newsletterSubscribers } from "./content";
 import { audioBriefs, deliveryAttempts, digestItems, digests } from "./digests";
 import { feedback, itemInteractions } from "./feedback";
 import { stories, storyMemberships } from "./stories";
@@ -81,6 +82,14 @@ export const deliveryAttemptsRelations = relations(deliveryAttempts, ({ one }) =
     fields: [deliveryAttempts.userId],
     references: [users.id],
   }),
+  subscriber: one(newsletterSubscribers, {
+    fields: [deliveryAttempts.subscriberId],
+    references: [newsletterSubscribers.id],
+  }),
+}));
+
+export const newsletterSubscribersRelations = relations(newsletterSubscribers, ({ many }) => ({
+  deliveryAttempts: many(deliveryAttempts),
 }));
 
 export const storiesRelations = relations(stories, ({ many }) => ({

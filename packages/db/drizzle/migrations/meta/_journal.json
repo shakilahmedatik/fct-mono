@@ -29,6 +29,13 @@
       "when": 1796409433399,
       "tag": "0003_nosy_screwball",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796524528402,
+      "tag": "0004_spicy_outlaw_kid",
+      "breakpoints": true
     }
   ]
 }

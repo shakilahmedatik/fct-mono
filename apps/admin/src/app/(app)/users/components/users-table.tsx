@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@repo/ui";
-import { Ban, CheckCircle2, Clock, Edit3, Shield, Users } from "lucide-react";
+import { Ban, CheckCircle2, Clock, Edit3, Mail, Send, Shield, Users } from "lucide-react";
 import type { AdminUserRow } from "../types";
 
 export interface UsersTableProps {
@@ -73,6 +73,7 @@ export function UsersTable({
           <TableHead>Role</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Subscription Plan</TableHead>
+          <TableHead>Telegram &amp; Delivery</TableHead>
           <TableHead>Signed Up</TableHead>
           <TableHead className="text-right">Actions</TableHead>
         </TableRow>
@@ -144,6 +145,34 @@ export function UsersTable({
               {/* Subscription Plan Column */}
               <TableCell>
                 <Badge variant={user.plan === "PRO" ? "success" : "secondary"}>{user.plan}</Badge>
+              </TableCell>
+
+              {/* Telegram & Delivery Column */}
+              <TableCell>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {user.telegramChatId ? (
+                    <Badge
+                      variant={user.channelEnabled === false ? "warning" : "success"}
+                      className="gap-1 font-mono text-[11px]"
+                      title={`Chat ID: ${user.telegramChatId}`}
+                    >
+                      <Send className="h-3 w-3" />
+                      <span>
+                        {user.telegramUsername ? `@${user.telegramUsername}` : user.telegramChatId}
+                      </span>
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                      Not linked
+                    </Badge>
+                  )}
+                  {user.emailDigest && (
+                    <Badge variant="secondary" className="gap-1 text-[11px]">
+                      <Mail className="h-3 w-3" />
+                      <span>Email</span>
+                    </Badge>
+                  )}
+                </div>
               </TableCell>
 
               {/* Signed Up Column */}

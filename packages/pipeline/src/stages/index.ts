@@ -21,7 +21,9 @@ export {
   deliveryJobId,
   enqueueAudioJob,
   enqueueDeliveryJob,
+  resolveDeliveryChannels,
   resolveDeliveryRoute,
+  type UserDeliveryChannelsInput,
 } from "./delivery";
 export { logger } from "./logger";
 export {

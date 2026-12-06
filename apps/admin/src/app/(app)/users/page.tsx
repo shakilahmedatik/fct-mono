@@ -82,6 +82,11 @@ export default function AdminUsersPage() {
           plan: u.plan ?? "FREE",
           banned: Boolean(u.banned),
           banReason: u.banReason ?? null,
+          telegramChatId: u.telegramChatId ?? null,
+          telegramUsername: u.telegramUsername ?? null,
+          preferredDeliveryChannel: u.preferredDeliveryChannel ?? null,
+          channelEnabled: u.preference?.channelEnabled ?? true,
+          emailDigest: u.preference?.emailDigest ?? false,
           createdAt: u.createdAt ?? "",
         }),
       );
@@ -366,5 +371,12 @@ interface AdminUserRecord {
   plan: string | null;
   banned: boolean | null;
   banReason: string | null;
+  telegramChatId?: string | null;
+  telegramUsername?: string | null;
+  preferredDeliveryChannel?: string | null;
+  preference?: {
+    channelEnabled?: boolean;
+    emailDigest?: boolean;
+  } | null;
   createdAt: string | null;
 }

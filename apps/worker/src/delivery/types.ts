@@ -51,6 +51,8 @@ export interface TextBriefDeliveryPayload {
   blogUrl?: string | null;
   /** Console dashboard URL where the user can inspect full sources. */
   dashboardUrl?: string | null;
+  /** Per-recipient one-click unsubscribe link. */
+  unsubscribeUrl?: string | null;
 }
 
 export interface DeliveryResult {

@@ -1,4 +1,4 @@
-import { db, schema } from "@repo/db";
+import { db, recordAuditLog, schema } from "@repo/db";
 import {
   clusterAndPersistStories,
   generateAndPersistBlogPost,
@@ -13,12 +13,12 @@ import {
   enqueueAudioJob,
   enqueueDeliveryJob,
   mapWithConcurrency,
-  resolveDeliveryRoute,
+  resolveDeliveryChannels,
 } from "@repo/pipeline/stages";
 import { hasProEntitlement } from "@repo/shared-types/entitlements";
 import { and, eq, gte, lt } from "drizzle-orm";
 import { synthesizeAudioWithFailover } from "../audio/synthesizer";
-import { deliverDigestToUser } from "../delivery/dispatch";
+import { deliverDigestToNewsletterSubscriber, deliverDigestToUser } from "../delivery/dispatch";
 import { workerLogger } from "../lib/logger";
 
 const DIRECT_DELIVERY_CONCURRENCY = 5;
@@ -289,19 +289,33 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
 
     const eligibleUsers = allUsers.filter((u) => hasProEntitlement(u));
     const targeted: Array<{ userId: string; channel: "telegram" | "email" }> = [];
+    const emailedAddresses = new Set<string>();
 
     for (const user of eligibleUsers) {
-      const route = resolveDeliveryRoute({
-        preferredChannel: user.preferredDeliveryChannel,
-        channelEnabled: user.preference?.channelEnabled !== false,
+      const routes = resolveDeliveryChannels({
+        telegramEnabled: user.preference?.channelEnabled !== false,
+        emailDigestEnabled: user.preference?.emailDigest === true,
         hasTelegramChatId: Boolean(user.telegramChatId),
         hasEmail: Boolean(user.email),
       });
-      if (!route) continue;
-      targeted.push({ userId: user.id, channel: route.channel });
+      for (const route of routes) {
+        targeted.push({ userId: user.id, channel: route.channel });
+        if (route.channel === "email" && user.email) {
+          emailedAddresses.add(user.email.trim().toLowerCase());
+        }
+      }
     }
 
-    cohortsProcessed = eligibleUsers.length;
+    const activeSubscribers = await db.query.newsletterSubscribers.findMany({
+      where: eq(schema.newsletterSubscribers.status, "active"),
+      columns: { id: true, email: true },
+    });
+
+    const targetedSubscribers = activeSubscribers.filter(
+      (sub) => !emailedAddresses.has(sub.email.trim().toLowerCase()),
+    );
+
+    cohortsProcessed = eligibleUsers.length + targetedSubscribers.length;
 
     if (mode === "direct") {
       await mapWithConcurrency(targeted, DIRECT_DELIVERY_CONCURRENCY, async (target) => {
@@ -327,6 +341,27 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
           );
         }
       });
+
+      await mapWithConcurrency(targetedSubscribers, DIRECT_DELIVERY_CONCURRENCY, async (sub) => {
+        try {
+          const outcome = await deliverDigestToNewsletterSubscriber({
+            digestId: masterDigestId,
+            subscriberId: sub.id,
+          });
+          if (outcome.delivered) {
+            deliveryJobsEnqueued += 1;
+          }
+        } catch (err: unknown) {
+          const msg = `newsletter delivery ${sub.email}: ${
+            err instanceof Error ? err.message : String(err)
+          }`;
+          errors.push(msg);
+          workerLogger.error(
+            { subscriberId: sub.id, email: sub.email, err: msg },
+            "Direct newsletter delivery failed",
+          );
+        }
+      });
     } else {
       for (const target of targeted) {
         if (
@@ -345,7 +380,8 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
       {
         mode,
         eligibleUsers: eligibleUsers.length,
-        targetedDeliveries: targeted.length,
+        targetedUserDeliveries: targeted.length,
+        targetedNewsletterDeliveries: targetedSubscribers.length,
         deliveryJobsEnqueued,
       },
       "Tier 4 complete: global daily edition dispatched to subscribers.",
@@ -358,6 +394,29 @@ export async function runAutonomousPipeline(options?: PipelineOptions): Promise<
 
   const durationMs = Date.now() - startedAt;
   const success = errors.length === 0;
+
+  await recordAuditLog({
+    actorRole: options?.triggerSource || "manual",
+    category: "pipeline",
+    action: success ? "pipeline.completed" : "pipeline.failed",
+    targetType: "digest",
+    targetId: masterDigestId,
+    summary: success
+      ? `Pipeline run (${options?.triggerSource || "manual"}, ${mode}) completed — ${deliveryJobsEnqueued} delivery(ies) sent`
+      : `Pipeline run (${options?.triggerSource || "manual"}, ${mode}) completed with ${errors.length} error(s)`,
+    metadata: {
+      triggerSource: options?.triggerSource || "manual",
+      mode,
+      blogPostSlug,
+      itemsIngested,
+      clustersFormed,
+      audioJobsEnqueued,
+      deliveryJobsEnqueued,
+      degraded: audioDegraded,
+      errors,
+      durationMs,
+    },
+  });
 
   workerLogger.info(
     {

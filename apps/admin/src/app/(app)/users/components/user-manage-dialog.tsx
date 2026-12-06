@@ -121,7 +121,32 @@ export function UserManageDialog({
                 </div>
                 <div className="sm:text-right">
                   <span className="text-muted-foreground">Telegram: </span>
-                  <span className="text-foreground font-mono">Not reported by the API</span>
+                  <span className="text-foreground font-mono">
+                    {user.telegramChatId
+                      ? user.telegramUsername
+                        ? `@${user.telegramUsername} (${user.telegramChatId})`
+                        : user.telegramChatId
+                      : "Not linked"}
+                  </span>
+                </div>
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-muted-foreground">Channels:</span>
+                  <Badge
+                    variant={
+                      user.telegramChatId && user.channelEnabled !== false ? "success" : "secondary"
+                    }
+                    className="text-[10px]"
+                  >
+                    Telegram:{" "}
+                    {!user.telegramChatId
+                      ? "Not linked"
+                      : user.channelEnabled === false
+                        ? "Paused"
+                        : "Active"}
+                  </Badge>
+                  <Badge variant={user.emailDigest ? "success" : "outline"} className="text-[10px]">
+                    Email Digest: {user.emailDigest ? "Opted In" : "Off"}
+                  </Badge>
                 </div>
               </div>
             </div>

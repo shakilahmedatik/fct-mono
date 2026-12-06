@@ -1,4 +1,4 @@
-import { db, schema } from "@repo/db";
+import { db, recordAuditLog, schema } from "@repo/db";
 import { eq } from "drizzle-orm";
 import { type IdempotencyStore, runIdempotently } from "../../lib/idempotency";
 import { redis } from "../../lib/redis";
@@ -188,10 +188,21 @@ export const deliveryService = createDeliveryService({
         deliveryCadence: "daily",
         voicePersona: "alloy",
         playbackSpeed: 1,
-        emailDigest: true,
+        emailDigest: false,
         emailAlerts: false,
       });
     }
+
+    await recordAuditLog({
+      actorId: userId,
+      actorRole: "user",
+      category: "user",
+      action: "user.telegram_linked",
+      targetType: "user",
+      targetId: userId,
+      summary: `Telegram bot linked${username ? ` (@${username})` : ""} for chat ${chatId}`,
+      metadata: { chatId, username: username ?? null },
+    });
   },
   sendReply: sendTelegramBotReply,
 });

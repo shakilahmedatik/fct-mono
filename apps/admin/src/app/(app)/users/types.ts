@@ -8,6 +8,11 @@ export interface AdminUserRow {
   plan: string;
   banned: boolean;
   banReason?: string | null;
+  telegramChatId?: string | null;
+  telegramUsername?: string | null;
+  preferredDeliveryChannel?: string | null;
+  channelEnabled?: boolean;
+  emailDigest?: boolean;
   createdAt: string;
 }
 

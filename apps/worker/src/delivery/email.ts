@@ -213,7 +213,9 @@ export function renderEmailTemplate(
     "Have a high-impact build day,",
     "The First Cup Tech Team",
     "https://firstcup.tech",
-    safeUnsubscribeUrl ? `\nUnsubscribe: ${unsubscribeUrl}` : "",
+    safeUnsubscribeUrl
+      ? `\nUnsubscribe: ${unsubscribeUrl}`
+      : "\nManage email preferences or unsubscribe: https://app.firstcup.tech/preferences",
   ]
     .filter(Boolean)
     .join("\n");
@@ -276,18 +278,34 @@ export function renderEmailTemplate(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeEmailHtml(title)}</title>
+  <style>
+    @media only screen and (max-width: 520px) {
+      .email-shell {
+        margin: 12px auto !important;
+        border-radius: 12px !important;
+      }
+      .header-cell {
+        display: block !important;
+        width: 100% !important;
+        text-align: left !important;
+      }
+      .header-date-cell {
+        padding-top: 12px !important;
+      }
+    }
+  </style>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #09090b;">
-  <div style="max-width: 600px; margin: 28px auto; background-color: #ffffff; border: 1px solid #e4e4e7; border-radius: 16px; overflow: hidden;">
+  <div class="email-shell" style="max-width: 600px; margin: 28px auto; background-color: #ffffff; border: 1px solid #e4e4e7; border-radius: 16px; overflow: hidden;">
     <div style="background-color: #09090b; padding: 22px 26px; border-bottom: 3px solid #10b981; color: #ffffff;">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
-          <td>
+          <td class="header-cell" valign="middle">
             <h1 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; color: #fafafa;">First Cup <span style="color: #10b981;">Tech</span></h1>
             <p style="margin: 3px 0 0 0; font-size: 12px; color: #a1a1aa; font-weight: 500;">Daily Curated Engineering Intelligence</p>
           </td>
-          <td align="right">
-            <span style="font-size: 11px; background-color: #18181b; border: 1px solid #27272a; color: #d4d4d8; padding: 5px 10px; border-radius: 9999px; font-weight: 600;">
+          <td class="header-cell header-date-cell" align="right" valign="middle" style="white-space: nowrap;">
+            <span style="display: inline-block; white-space: nowrap; font-size: 11px; background-color: #18181b; border: 1px solid #27272a; color: #d4d4d8; padding: 5px 10px; border-radius: 9999px; font-weight: 600;">
               ${escapeEmailHtml(dateStr)}
             </span>
           </td>
@@ -315,13 +333,13 @@ export function renderEmailTemplate(
           <a href="https://app.firstcup.tech/preferences" style="color: #059669; text-decoration: none; font-weight: 600;">Preferences</a> &bull;
           <a href="https://firstcup.tech" style="color: #059669; text-decoration: none; font-weight: 600;">First Cup Tech</a>
         </p>
-        ${
-          safeUnsubscribeUrl
-            ? `<p style="margin: 10px 0 0 0; font-size: 11px; color: #9ca3af;">
-                 <a href="${safeUnsubscribeUrl}" style="color: #9ca3af; text-decoration: underline;">Unsubscribe from these emails</a>
-               </p>`
-            : ""
-        }
+        <p style="margin: 10px 0 0 0; font-size: 11px; color: #71717a;">
+          ${
+            safeUnsubscribeUrl
+              ? `<a href="${safeUnsubscribeUrl}" style="color: #71717a; text-decoration: underline;">Unsubscribe from these emails</a>`
+              : `Don&apos;t want daily emails? <a href="https://app.firstcup.tech/preferences" style="color: #71717a; text-decoration: underline;">Unsubscribe or update preferences</a>`
+          }
+        </p>
       </div>
     </div>
   </div>
@@ -372,7 +390,14 @@ export class EmailDeliveryAdapter implements DeliveryChannelAdapter {
       payload.caption ||
       `Good morning ${payload.recipientName || ""}. Here is your tech intelligence briefing for today:`;
 
-    const { html, text } = renderEmailTemplate(subject, greeting, payload.items, null);
+    const { html, text } = renderEmailTemplate(
+      subject,
+      greeting,
+      payload.items,
+      null,
+      undefined,
+      payload.unsubscribeUrl,
+    );
 
     const mailpitUrl = process.env.MAILPIT_HTTP_URL;
     if (mailpitUrl && process.env.NODE_ENV !== "production") {

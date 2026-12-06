@@ -18,6 +18,7 @@ import {
   computeDominantSource,
   deliveryJobId,
   inferTopicsDeterministically,
+  resolveDeliveryChannels,
   resolveDeliveryRoute,
   scoreStories,
   selectDiverseStories,
@@ -281,6 +282,44 @@ describe("Worker Intelligence Pipeline", () => {
       expect(deliveryJobId("email", "digest-1", "user-1")).toBe("send-email:digest-1:user-1");
       expect(audioJobId("digest-1", "user-1")).toBe("generate-audio:digest-1:user-1");
       expect(audioJobId("digest-1")).toBe("generate-audio:digest-1:master");
+    });
+
+    it("sends Telegram only by default and adds email only when explicitly opted in", () => {
+      expect(
+        resolveDeliveryChannels({
+          telegramEnabled: true,
+          emailDigestEnabled: false,
+          hasTelegramChatId: true,
+          hasEmail: true,
+        }).map((r) => r.channel),
+      ).toEqual(["telegram"]);
+
+      expect(
+        resolveDeliveryChannels({
+          telegramEnabled: true,
+          emailDigestEnabled: true,
+          hasTelegramChatId: true,
+          hasEmail: true,
+        }).map((r) => r.channel),
+      ).toEqual(["telegram", "email"]);
+
+      expect(
+        resolveDeliveryChannels({
+          telegramEnabled: true,
+          emailDigestEnabled: false,
+          hasTelegramChatId: false,
+          hasEmail: true,
+        }).map((r) => r.channel),
+      ).toEqual([]);
+
+      expect(
+        resolveDeliveryChannels({
+          telegramEnabled: false,
+          emailDigestEnabled: true,
+          hasTelegramChatId: true,
+          hasEmail: true,
+        }).map((r) => r.channel),
+      ).toEqual(["email"]);
     });
   });
 

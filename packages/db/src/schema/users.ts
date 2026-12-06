@@ -163,8 +163,9 @@ export const userPreferences = pgTable(
     voicePersona: text("voice_persona").default("neutral").notNull(),
     // Playback rate multiplier, constrained to 0.5x - 2.0x by the CHECK below.
     playbackSpeed: real("playback_speed").default(1).notNull(),
-    emailDigest: boolean("email_digest").default(true).notNull(),
+    emailDigest: boolean("email_digest").default(false).notNull(),
     emailAlerts: boolean("email_alerts").default(true).notNull(),
+    emailUnsubscribeToken: text("email_unsubscribe_token").unique(),
     embeddingVersion: integer("embedding_version").default(0).notNull(),
     lastPersonalizationAt: timestamp("last_personalization_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

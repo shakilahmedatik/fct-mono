@@ -107,7 +107,7 @@ describe("Shared Types Validators", () => {
       expect(parsed.deliveryCadence).toBe("daily");
       expect(parsed.voicePersona).toBe("neutral");
       expect(parsed.playbackSpeed).toBe(1);
-      expect(parsed.emailDigest).toBe(true);
+      expect(parsed.emailDigest).toBe(false);
       expect(parsed.emailAlerts).toBe(true);
     });
 
