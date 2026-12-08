@@ -1,14 +1,13 @@
 name: Daily Edition Pipeline
 
 on:
-  schedule:
-    # Run off the congested :00 UTC minute (GitHub Actions delays 0 0 * * * by hours).
-    # 00:13 UTC (06:13 BST) stays on the current UTC day and inside DeepSeek's off-peak window.
-    - cron: "13 0 * * *"
-    # 00:47 UTC (06:47 BST) backup in case GitHub Actions drops or stalls the primary slot.
-    # The pipeline is idempotent per UTC day and exits quickly if already generated & delivered.
-    - cron: "47 0 * * *"
+  # Primary trigger is Cloudflare Worker `firstcup-daily-cron` at 00:55 UTC (06:55 AM BST)
+  # via workflow_dispatch for exact morning delivery (~07:00 AM BST).
   workflow_dispatch:
+  schedule:
+    # Fallback safety net at 01:37 UTC (07:37 AM BST) if the external trigger missed.
+    # The pipeline is idempotent per UTC day and short-circuits if already generated & delivered.
+    - cron: "37 1 * * *"
 
 concurrency:
   group: daily-edition-pipeline
